@@ -162,7 +162,11 @@ def make_env(tmp):
     (home / ".m0-broker.json").write_text(json.dumps({
         "repo": str(clone), "branch": "m0-evidence", "poll": 1,
         "allowed_signers": str(signers), "owner_principal": PRINCIPAL,
-        "state_dir": str(state)}))
+        "state_dir": str(state),
+        # rev-13: run_pass FAILS CLOSED with no mirror config (rev-13 gate), so
+        # the default provisioning fixture mirrors what setup provisions. Legs
+        # that test the unconfigured case pass --halt-mirror-dir "" explicitly.
+        "halt_mirror_dir": str(Path(tmp) / "mirror")}))
     return clone, key, home, state
 
 
@@ -811,7 +815,7 @@ def main():
             return real_popen(cmd, *a2, **k2)
         a17 = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                      state_dir=str(state), owner_principal=PRINCIPAL)
-        L17 = runner_mod.Ledger(str(state))
+        L17 = runner_mod.Ledger(str(state), str(Path(tmp) / "mirror17"))
         signers17 = Path(tmp) / "allowed_signers"
         with mock.patch.object(runner_mod.subprocess, "Popen", side_effect=trap_popen):
             runner_mod.run_pass(a17, signers17, L17)
@@ -1165,7 +1169,7 @@ def main():
             return real_popen(cmd, *a2, **k2)   # real_popen bound in P0-17c leg
         a17e = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state), owner_principal=PRINCIPAL)
-        L17e = runner_mod.Ledger(str(state))
+        L17e = runner_mod.Ledger(str(state), str(Path(tmp) / "mirror17e"))
         with mock.patch.object(runner_mod.subprocess, "Popen", side_effect=trap_popen17e):
             runner_mod.run_pass(a17e, Path(tmp) / "allowed_signers", L17e)
         r17e = next((x for x in all_records(clone) if x.get("id") == "r17e"), None)
@@ -1246,7 +1250,7 @@ def main():
         state22 = Path(tmp) / "state22"
         a22 = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                      state_dir=str(state22), owner_principal=PRINCIPAL)
-        L22 = runner_mod.Ledger(str(state22))
+        L22 = runner_mod.Ledger(str(state22), str(Path(tmp) / "mirror22"))
         real_save = runner_mod.Ledger.save
         # Inject the failure at the accounting call itself: run_pass resolves
         # bump_usage as a module global at call time, so patching the module
@@ -1283,6 +1287,8 @@ def main():
         # written (the failed write). The record still proves one execution:
         # a FRESH id with the same argv is BUDGET-EXHAUSTED, not re-executed.
         (state22 / runner_mod.ACCOUNTING_HALT_PATH).unlink()
+        (Path(tmp) / "mirror22" / runner_mod.ACCOUNTING_HALT_PATH).unlink(
+            missing_ok=True)   # rev-13: the owner clears BOTH durable copies
         mk22c = Path(tmp) / "marker22c"
         argv22c = ["touch", str(mk22c)]   # fresh path, SAME-budget-class: use
         write_plan(clone, [argv22, argv22c])   # original argv still planned
@@ -1307,7 +1313,7 @@ def main():
         state22d = Path(tmp) / "state22d"
         a22d = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22d), owner_principal=PRINCIPAL)
-        L22d = runner_mod.Ledger(str(state22d))
+        L22d = runner_mod.Ledger(str(state22d), str(Path(tmp) / "mirror22d"))
         real_durable = runner_mod.durable_write
         trip22d = {"on": False}
         def durable22d(path, text):
@@ -1355,7 +1361,7 @@ def main():
         enqueue(clone, [{"id": "r22e", "argv": argv22e}])
         a22e = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22e), owner_principal=PRINCIPAL)
-        L22e = runner_mod.Ledger(str(state22e))
+        L22e = runner_mod.Ledger(str(state22e), str(Path(tmp) / "mirror22e"))
         exit22e = runner_mod.run_pass(a22e, Path(tmp) / "allowed_signers", L22e)
         unf22e = state22e / "refusals" / "r22e.json"
         rec_un22e = json.loads(unf22e.read_text()) if unf22e.exists() else {}
@@ -1423,7 +1429,7 @@ def main():
         state24 = Path(tmp) / "state24"
         a24 = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                      state_dir=str(state24), owner_principal=PRINCIPAL)
-        L24 = runner_mod.Ledger(str(state24))
+        L24 = runner_mod.Ledger(str(state24), str(Path(tmp) / "mirror24"))
         live24 = {}
         class _ExplodeAfterSpawn:
             def __init__(self, real):
@@ -1512,7 +1518,7 @@ def main():
         state22f = Path(tmp) / "state22f"
         a22f = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22f), owner_principal=PRINCIPAL)
-        L22f = runner_mod.Ledger(str(state22f))
+        L22f = runner_mod.Ledger(str(state22f), str(Path(tmp) / "mirror22f"))
         write_plan(clone, [argv22f1, argv22f2])
         sign_plan_authority(tmp, key)
         latch0 = runner_mod.ACCOUNTING_LATCH   # snapshot: every leg below
@@ -1664,7 +1670,7 @@ def main():
         state22h = Path(tmp) / "state22h"
         a22h = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22h), owner_principal=PRINCIPAL)
-        L22h = runner_mod.Ledger(str(state22h))
+        L22h = runner_mod.Ledger(str(state22h), str(Path(tmp) / "mirror22h"))
         write_plan(clone, [argv22h])
         sign_plan_authority(tmp, key)
         trip22h = {"on": False}
@@ -1695,7 +1701,7 @@ def main():
         state22i = Path(tmp) / "state22i"
         a22i = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22i), owner_principal=PRINCIPAL)
-        L22i = runner_mod.Ledger(str(state22i))
+        L22i = runner_mod.Ledger(str(state22i), str(Path(tmp) / "mirror22i"))
         write_plan(clone, [argv22i1, argv22i2])
         sign_plan_authority(tmp, key)
         def save22i(ledger, rid, status, note=None, req_hash=None):
@@ -1730,7 +1736,7 @@ def main():
         state22j = Path(tmp) / "state22j"
         a22j = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22j), owner_principal=PRINCIPAL)
-        L22j = runner_mod.Ledger(str(state22j))
+        L22j = runner_mod.Ledger(str(state22j), str(Path(tmp) / "mirror22j"))
         write_plan(clone, [argv22j])
         sign_plan_authority(tmp, key)
         enqueue(clone, [{"id": "r22j", "argv": argv22j}])
@@ -1843,7 +1849,18 @@ def main():
               and fresh22k2.returncode == 0 and fresh22k2.cycles == 1
               and mk22k2.exists()
               and "RestartPreventExitStatus=4" in unit22k
-              and "Restart=on-failure" in unit22k,
+              and "Restart=on-failure" in unit22k
+              # rev-13 (ChatGPT re-pin-11 repair 2 + Claude blocking): the unit
+              # must not merely restart-suppress — systemd must refuse to even
+              # START with an invalid mirror (ExecStartPre --verify carrying the
+              # SAME state+mirror paths), and phase 1 must abort when the
+              # mirror merely points at the same filesystem (st_dev check), and
+              # phase 2's verify must carry the provisioned mirror (repair 1).
+              and "ExecStartPre=/usr/bin/python3 /opt/m0-broker/runner.py " \
+                  "--verify --state-dir $STATE_DIR --halt-mirror-dir $HALT_MIRROR" \
+                  in unit22k
+              and "stat -c %d" in unit22k and "SAME filesystem" in unit22k
+              and '--halt-mirror-dir "$UNIT_MIRROR"' in unit22k,
               f"e1={exit22k1} mo={mirror_only_stop} e2={exit22k2} "
               f"fresh={fresh22k.returncode}/{fresh22k.cycles} r2={mk22k2.exists()} "
               f"cleared={fresh22k2.returncode}/{fresh22k2.cycles}")
@@ -1855,7 +1872,8 @@ def main():
         # (st_dev) — a correlated storage failure would kill both stores.
         fresh22l0 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
                                "--halt-mirror-dir", str(mirror22k))
-        fresh22l1 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k))
+        fresh22l1 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
+                               "--halt-mirror-dir", "")
         fresh22l2 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
                                "--halt-mirror-dir", str(state22k))
         fresh22l3 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
@@ -1904,6 +1922,144 @@ def main():
               and "ACCOUNTING-HALT" in _buf22m.getvalue()
               and not mk22m.exists(),
               f"e={exit22m} log={_buf22m.getvalue()[-220:]}")
+
+        # ---- P0-22n: START-TIME mirror gate (rev-13 repair 2b) --------------
+        # A FRESH process whose mirror config is missing (or equal to the state
+        # root) dispatches NOTHING and exits 4 BEFORE any fetch: provisioning an
+        # independent mirror is part of the deployment, and losing the config
+        # fails closed instead of running unprotected. With the config restored,
+        # the same queue dispatches normally — the gate is a provisioning
+        # enforcement, not a permanent stop.
+        state22n = Path(tmp) / "state22n"
+        argv22n = ["touch", str(Path(tmp) / "marker22n")]
+        write_plan(clone, [argv22n])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22n", "argv": argv22n}])
+        gate_n1 = run_broker(tmp, home, "--once", "--state-dir", str(state22n),
+                             "--halt-mirror-dir", "")
+        gate_n2 = run_broker(tmp, home, "--once", "--state-dir", str(state22n),
+                             "--halt-mirror-dir", str(state22n))
+        marker_after_gate = (Path(tmp) / "marker22n").exists()  # capture BEFORE the restore run
+        gate_n3 = run_broker(tmp, home, "--once", "--state-dir", str(state22n),
+                             "--halt-mirror-dir", str(Path(tmp) / "mirror22n"))
+        check("P0-22n rev-13 start-time gate: a fresh process with the mirror "
+              "UNCONFIGURED or EQUAL to the state root refuses the pass rc 4 "
+              "(MIRROR-CONFIG-UNPROVISIONED, zero decision lines, child never "
+              "runs); the same queue dispatches normally once a distinct mirror "
+              "is configured (ChatGPT re-pin-11 repair 2 / Claude blocking)",
+              gate_n1.returncode == 4 and gate_n1.cycles == 0
+              and "MIRROR-CONFIG-UNPROVISIONED" in gate_n1.stdout
+              and gate_n2.returncode == 4 and gate_n2.cycles == 0
+              and not marker_after_gate
+              and gate_n3.returncode == 0 and gate_n3.cycles == 1
+              and (Path(tmp) / "marker22n").exists(),
+              f"n1={gate_n1.returncode}/{gate_n1.cycles} "
+              f"n2={gate_n2.returncode}/{gate_n2.cycles} "
+              f"n3={gate_n3.returncode}/{gate_n3.cycles}")
+
+        # ---- P0-22o: PRIMARY marker unreadable => fail CLOSED (rev-13 #4) ---
+        # The 22m leg covers the MIRROR read; this covers the PRIMARY: a pass
+        # that cannot read its own halt file treats the unknown as a halt (rc
+        # 4), records the read-error condition on the mirror (the only durable
+        # copy of this stop), names 'primary marker unreadable' in the halt
+        # line, and dispatches nothing.
+        mk22o = Path(tmp) / "marker22o"
+        argv22o = ["touch", str(mk22o)]
+        state22o, mirror22o = (Path(tmp) / d for d in ("state22o", "mirror22o"))
+        mirror22o.mkdir()
+        mk22o_pre = state22o / runner_mod.ACCOUNTING_HALT_PATH
+        mk22o_pre.parent.mkdir(parents=True, exist_ok=True)
+        mk22o_pre.write_text('{"accounting_halt": true}\n')  # content irrelevant: read FAILS
+        a22o = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22o), owner_principal=PRINCIPAL)
+        L22o = runner_mod.Ledger(str(state22o), str(mirror22o))
+        write_plan(clone, [argv22o])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22o", "argv": argv22o}])
+        real_exists22o = Path.exists
+        def exists22o(self, **kw):
+            if str(self) == str(mk22o_pre):
+                raise OSError("EACCES simulated: primary halt file unreadable")
+            return real_exists22o(self, **kw)
+        _buf22o = _io22i.StringIO()
+        with mock.patch.object(Path, "exists", new=exists22o), \
+             mock.patch.object(runner_mod, "log",
+                               side_effect=lambda m: _buf22o.write(str(m) + "\n")):
+            exit22o = runner_mod.run_pass(a22o, Path(tmp) / "allowed_signers", L22o)
+        ann22o = None
+        try:
+            ann22o = json.loads((mirror22o / runner_mod.ACCOUNTING_HALT_PATH).read_text())
+        except (OSError, json.JSONDecodeError):
+            pass
+        log22o = _buf22o.getvalue()
+        check("P0-22o rev-13 repair 4: primary halt-marker read raising OSError is "
+              "fail-closed — loud PRIMARY-MARKER-READ-FAILED, ACCOUNTING-HALT names "
+              "'primary marker unreadable', rc 4, nothing dispatched, and the "
+              "read-error condition is RECORDED on the mirror "
+              "(primary_marker_read_failed=true — the unknown primary cannot be "
+              "annotated, the mirror is this stop's only durable copy)",
+              exit22o == 4 and "PRIMARY-MARKER-READ-FAILED" in log22o
+              and "primary marker unreadable" in log22o
+              and not mk22o.exists()
+              and ann22o is not None and ann22o.get("primary_marker_read_failed") is True,
+              f"e={exit22o} ann={ann22o} log={log22o[-200:]}")
+
+        # ---- P0-22p: mirror-write FAILURE after primary success is RECORDED --
+        # rev-13 repair 3 (ChatGPT re-pin-11 durability P1): the residual
+        # sequence is single-point (primary durable -> mirror write fails ->
+        # later state-root loss loses everything). The mirror failure must
+        # therefore be VISIBLE: the primary marker is re-written with
+        # mirror_write_failed=true + the error, log line stays loud.
+        state22p, mirror22p = (Path(tmp) / d for d in ("state22p", "mirror22p"))
+        mirror22p.mkdir()
+        L22p = runner_mod.Ledger(str(state22p), str(mirror22p))
+        def dw22p(path, obj):
+            if str(mirror22p) in str(path):
+                raise OSError("EROFS simulated: mirror volume gone")
+            return real_durable(path, obj)
+        _buf22p = _io22i.StringIO()
+        with mock.patch.object(runner_mod, "durable_write", side_effect=dw22p), \
+             mock.patch.object(runner_mod, "log",
+                               side_effect=lambda m: _buf22p.write(str(m) + "\n")):
+            runner_mod.write_accounting_halt(L22p, "r22p", "counter write lost",
+                                             use_key="uk22p", argv=["true"])
+        try:
+            ann22p = json.loads((state22p / runner_mod.ACCOUNTING_HALT_PATH).read_text())
+        except (OSError, json.JSONDecodeError):
+            ann22p = None
+        # Honest bounding (ChatGPT re-pin-11 repair 3, menu item 2): the
+        # recorded condition lives in the PRIMARY marker. Simulate the later
+        # state-root loss: wipe the root, prove the mirror holds nothing (its
+        # write failed), and show a fresh process DOES dispatch — the residual
+        # is exactly the named single-point sequence, not an overclaim. §3.3
+        # rev-13 names this sequence; this leg proves the bound is real.
+        argv22p2 = ["touch", str(Path(tmp) / "marker22p2")]
+        write_plan(clone, [argv22n, argv22p2])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22p2", "argv": argv22p2}])
+        import shutil as _sh22p
+        _sh22p.rmtree(state22p)
+        mirror_empty22p = not (mirror22p / runner_mod.ACCOUNTING_HALT_PATH).exists()
+        fresh22p = run_broker(tmp, home, "--once", "--state-dir", str(state22p),
+                              "--halt-mirror-dir", str(mirror22p))
+        check("P0-22p rev-13 repair 3: accounting-halt MIRROR-write failure after a "
+              "primary success is an explicitly RECORDED recovery condition — the "
+              "primary marker carries mirror_write_failed=true + mirror_write_error, "
+              "ACCOUNTING-HALT-MIRROR-FAILED is logged loud; and the residual is "
+              "HONESTLY BOUNDED (proven, not asserted): the record lives in the "
+              "primary marker, so after a LATER state-root loss with an empty "
+              "mirror a fresh process DOES dispatch — exactly the single-point "
+              "sequence §3.3 rev-13 names, and nothing broader",
+              ann22p is not None and ann22p.get("mirror_write_failed") is True
+              and "EROFS simulated" in str(ann22p.get("mirror_write_error"))
+              and "ACCOUNTING-HALT-MIRROR-FAILED" in _buf22p.getvalue()
+              and ann22p.get("request_id") == "r22p"
+              and mirror_empty22p
+              and fresh22p.returncode == 0 and fresh22p.cycles == 1
+              and (Path(tmp) / "marker22p2").exists(),
+              f"ann={ann22p} me={mirror_empty22p} "
+              f"fresh={fresh22p.returncode}/{fresh22p.cycles} "
+              f"log={_buf22p.getvalue()[-160:]}")
 
         # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --
         # The prompt promised, and rev-10 did not deliver: (1) the timeout

@@ -410,15 +410,34 @@ def write_accounting_halt(L: Ledger, rid: str, why: str, use_key=None,
         durable_write(Path(L.root) / ACCOUNTING_HALT_PATH, body)
         mirror = getattr(L, "halt_mirror_dir", "")
         if mirror and Path(mirror) != Path(L.root):
-            # rev-11: best-effort MIRROR of a PRIMARY marker that succeeded —
-            # independent durable stop condition if the state root later
-            # disappears. A mirror failure does NOT unlatch anything: the
-            # primary is already durable; log only.
+            # rev-13 (ChatGPT re-pin-11 P1 durability): a mirror-write failure
+            # after a PRIMARY success is NO LONGER silently best-effort. It is
+            # an explicitly RECORDED recovery condition: the primary marker is
+            # re-written with "mirror_write_failed": true (+ the error) and the
+            # log line stays loud. This matters because the residual sequence
+            # is single-point: primary durable -> mirror write fails -> exit 4
+            # -> LATER state-root loss -> a fresh process has no marker
+            # anywhere. §3.3 (rev-13) narrows the residual to name that exact
+            # sequence; the owner's recovery packet must show the recorded flag
+            # (or the ACCOUNTING-HALT-MIRROR-FAILED log line) before clearing.
             try:
                 durable_write(Path(mirror) / ACCOUNTING_HALT_PATH, body)
             except OSError as me:
+                try:
+                    annotated = dict(body)
+                    annotated["mirror_write_failed"] = True
+                    annotated["mirror_write_error"] = f"{type(me).__name__}: {me}"
+                    durable_write(Path(L.root) / ACCOUNTING_HALT_PATH, annotated)
+                except OSError as ae:
+                    log(f"ACCOUNTING-HALT-MIRROR-FLAG-FAILED ({type(ae).__name__}: "
+                        f"{ae}) — primary marker EXISTS but is UNANNOTATED and the "
+                        "mirror failed: an owner recovery after later state-root "
+                        "loss cannot see the mirror failure; treat any marker-less "
+                        "restart of this root as unprotected")
                 log(f"ACCOUNTING-HALT-MIRROR-FAILED ({type(me).__name__}: {me}) "
-                    "— primary marker is durable; mirror unavailable")
+                    "— primary marker is durable and RECORDS the mirror failure "
+                    "(mirror_write_failed=true); owner recovery must account for "
+                    "the later-state-root-loss residual (§3.3 rev-13)")
     except OSError as e:
         ACCOUNTING_LATCH = True
         # rev-11: even when the PRIMARY write fails, attempt the mirror — if it
@@ -511,6 +530,23 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     """One fetch/process/publish cycle. Returns 0 ok, 2 fetch/reset failure,
     3 publication still pending (caller retries or exits), 4 accounting halt
     (rev-12: fail-closed stop — supervisor must NOT auto-restart)."""
+    # rev-13 (ChatGPT re-pin-11 P1 deployment safety + Claude blocking):
+    # START-TIME ENFORCEMENT inside the dispatch path itself, not only in
+    # --verify. A pass with a MISSING mirror config, or a mirror equal to the
+    # state root, dispatches NOTHING and returns the accounting-halt status —
+    # provisioning an independent mirror is part of the deployment, and a
+    # supervisor (or --once invocation) that lost the config fails closed
+    # instead of running unprotected. The provisioned systemd unit additionally
+    # runs '--verify --halt-mirror-dir <same path>' as ExecStartPre (setup
+    # script), so systemd cannot even start the daemon with an invalid mirror;
+    # the full st_dev-independence check lives in --verify (cheap config sanity
+    # check here: configured + distinct from the state root).
+    _mir_cfg = getattr(L, "halt_mirror_dir", "")
+    if not _mir_cfg or Path(_mir_cfg) == Path(L.root):
+        log("MIRROR-CONFIG-UNPROVISIONED: halt mirror missing or equal to state "
+            "root — this pass dispatches NOTHING (rev-13 fail-closed; remedy: "
+            "provision a separate-volume mirror and re-run setup --verify)")
+        return EXIT_ACCOUNTING_HALT
     try:
         git_checked(a.repo, "fetch", "origin", a.branch)
         git_checked(a.repo, "reset", "--hard", f"origin/{a.branch}")
@@ -539,9 +575,44 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             log(f"MIRROR-READ-FAILED: {mirror_marker} ({e}) — treating as halt "
                 "(fail closed, rev-12)")
             mirror_stop = True
-    if ACCOUNTING_LATCH or halt_marker.exists() or mirror_stop:
+    # rev-13 (ChatGPT re-pin-11 P1 fail-closed consistency + Claude NB): the
+    # PRIMARY marker read gets the same explicit OSError handling the mirror
+    # read has — an I/O error here (stale mount, EIO) fails closed into the
+    # accounting halt (exit 4, no restart) instead of crashing the pass with a
+    # generic exit-1 the supervisor would restart.
+    primary_stop = False
+    primary_read_error = None
+    try:
+        primary_stop = halt_marker.exists()
+    except OSError as e:
+        primary_read_error = e
+        log(f"PRIMARY-MARKER-READ-FAILED: {halt_marker} ({e}) — treating as halt "
+            "(fail closed, rev-13)")
+        primary_stop = True
+    if ACCOUNTING_LATCH or primary_stop or mirror_stop:
+        if primary_read_error is not None:
+            # The primary read FAILED: its durable content is unknown, so it
+            # cannot be annotated. The mirror is the only durable copy of this
+            # stop: try to record the read-error condition there; if that write
+            # fails too the halt is still enforced this pass (fail closed) and
+            # the owner's recovery packet MUST carry the PRIMARY-MARKER-READ-
+            # FAILED log line as the recorded condition.
+            if mirror_marker is not None:
+                try:
+                    durable_write(mirror_marker, {
+                        "accounting_halt": True,
+                        "primary_marker_read_failed": True,
+                        "reason": f"primary marker read error: {primary_read_error}",
+                        "logged_at": now(),
+                    })
+                except Exception as e2:
+                    log(f"ACCOUNTING-HALT-MIRROR-FAILED: could not record the "
+                        f"read-error condition on the mirror ({e2}) — halt still "
+                        "enforced THIS pass; owner recovery must rely on the "
+                        "logged PRIMARY-MARKER-READ-FAILED line")
         _why = ("in-process latch set" if ACCOUNTING_LATCH
-                else "durable marker present"
+                else ("primary marker unreadable" if primary_read_error
+                      else "durable marker present")
                 + (" (+ mirror)" if mirror_stop else ""))
         log(f"ACCOUNTING-HALT: {_why}; this pass "
             "dispatches NOTHING — owner must repair the ledger, confirm the "

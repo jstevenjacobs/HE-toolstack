@@ -30,7 +30,19 @@ if [[ $PHASE == --confirm-cutover ]]; then
   systemctl is-active --quiet m0-broker || { echo "ABORT: m0-broker service not active (run phase 1 fully first)"; exit 1; }
   install -m 0750 -d -o "$BROKER" -g "$BROKER" /opt/m0-broker/plans /opt/m0-broker/requests \
     /opt/m0-broker/results /opt/m0-broker/inbox /opt/m0-broker/log /opt/m0-broker/tmp
-  sudo -u "$BROKER" /usr/bin/python3 /opt/m0-broker/runner.py --verify || {
+  # rev-13 (ChatGPT re-pin-11 P1 repair 1): phase-2 verify MUST pass the same
+  # mirror path phase 1 provisioned. Rev-12 called --verify with no mirror
+  # config at all — setup aborted on its OWN provisioning (verify requires the
+  # mirror since rev-12). The path is not persisted anywhere between phases
+  # except the unit file, so read it back from there (the unit is the
+  # provisioning record).
+  UNIT_MIRROR=$(sed -n 's/^ExecStart=.*--halt-mirror-dir \([^ ]*\).*/\1/p' \
+                /etc/systemd/system/m0-broker.service | head -1)
+  UNIT_STATE=$(sed -n 's/^ExecStartPre=.*--state-dir \([^ ]*\).*/\1/p' \
+               /etc/systemd/system/m0-broker.service | head -1)
+  [[ -n $UNIT_MIRROR ]] || { echo "ABORT: provisioned unit has no --halt-mirror-dir — re-run phase 1 with the rev-13 setup script"; exit 1; }
+  sudo -u "$BROKER" /usr/bin/python3 /opt/m0-broker/runner.py --verify \
+    --state-dir "$UNIT_STATE" --halt-mirror-dir "$UNIT_MIRROR" || {
     echo "ABORT: broker self-verify failed — Hermes keeps access until it passes"; exit 1; }
   # HARD gate: Docker group membership proven for the account actually running.
   id -nG "$BROKER" | grep -qw docker || { echo "ABORT: $BROKER lacks docker group"; exit 1; }
@@ -102,8 +114,25 @@ fi
 # filesystem (runner --verify enforces st_dev difference + writability; if this
 # directory shares a filesystem with the state root, verify FAILS and the owner
 # must mount a separate volume — fail-closed provisioning, no silent default).
+# rev-13 (ChatGPT re-pin-11 P1 / Claude NB): owner runbook must name a REAL
+# separate volume for M0_HALT_MIRROR (e.g. its own partition/LVM volume/
+# mounted disk, device distinct from the state root's device). /dev/shm and
+# tmpfs-on-same-device are NOT acceptable production mirrors — same host,
+# same RAM-backed fate, and tmpfs is wiped on reboot.
 HALT_MIRROR="${M0_HALT_MIRROR:-/var/lib/m0-broker-halt}"
 install -m 0750 -d -o "$BROKER" -g "$BROKER" "$HALT_MIRROR"
+# rev-13 (ChatGPT re-pin-11 P1 repair 2): mkdir at a mountpoint ≠ independent
+# storage. If the owner pointed M0_HALT_MIRROR at a directory under a mount
+# point that is NOT actually mounted, the mirror silently shares the state
+# root's device. FAIL CLOSED before touching systemd or starting the service
+# when st_dev says the two paths are on the same filesystem.
+STATE_DIR=/opt/m0-broker/state
+install -m 0750 -d -o "$BROKER" -g "$BROKER" "$STATE_DIR"
+if [[ $(stat -c %d "$HALT_MIRROR") -eq $(stat -c %d "$STATE_DIR") ]]; then
+  echo "ABORT: M0_HALT_MIRROR ($HALT_MIRROR) and state dir ($STATE_DIR) are on the SAME filesystem (st_dev $(stat -c %d "$HALT_MIRROR")). A correlated storage failure would kill both durable copies."
+  echo "Mount a REAL separate volume at $HALT_MIRROR (own partition/LVM volume/disk — NOT /dev/shm or tmpfs on the same host memory) and re-run phase 1."
+  exit 1
+fi
 # systemd unit (the thing that makes 'not a daemon' false).
 cat > /etc/systemd/system/m0-broker.service <<EOF
 [Unit]
@@ -114,6 +143,12 @@ Wants=network-online.target
 [Service]
 User=$BROKER
 Group=$BROKER
+# rev-13 (ChatGPT re-pin-11 P1 repair 2 / Claude blocking): systemd cannot even
+# START the daemon with a missing/invalid mirror — --verify runs as
+# ExecStartPre with the SAME state+mirror paths the daemon uses. The runner
+# additionally refuses dispatch inside run_pass with an unprovisioned mirror
+# (startup check), so BOTH enforcement points are closed.
+ExecStartPre=/usr/bin/python3 /opt/m0-broker/runner.py --verify --state-dir $STATE_DIR --halt-mirror-dir $HALT_MIRROR
 ExecStart=/usr/bin/python3 /opt/m0-broker/runner.py --daemon --halt-mirror-dir $HALT_MIRROR
 Restart=on-failure
 RestartPreventExitStatus=4
@@ -128,9 +163,12 @@ echo
 echo "Phase 1 complete. Owner's remaining manual acts (honest count):"
 echo "  1. register broker deploy key on evidence repo (above); PROVE write"
 echo "  2. enable branch protection on the evidence repo (append-only path rule)"
-echo "  3. verify service: systemctl status m0-broker && sudo -u $BROKER /opt/m0-broker/runner.py --verify"
-echo "  4. run phase 2: sudo $0 $REPO --confirm-cutover"
+echo "  3. clone the evidence repo for the broker (rev-13: the unit's ExecStartPre"
+echo "     --verify REQUIRES the clone — until it exists the unit stays failed:"
+echo "       sudo -u $BROKER git clone $EVID /opt/m0-broker/evidence)"
+echo "  4. verify service: systemctl status m0-broker && sudo -u $BROKER /opt/m0-broker/runner.py --verify --state-dir $STATE_DIR --halt-mirror-dir $HALT_MIRROR"
+echo "  5. run phase 2: sudo $0 $REPO --confirm-cutover"
 echo "     (lists all credentials; re-run with M0_CUTOVER_CONFIRMED=yes to execute)"
-echo "  5. prove revocation from the container + run §3.6 tests (a)-(d)"
+echo "  6. prove revocation from the container + run §3.6 tests (a)-(d)"
 echo "Total: 3 script invocations (phase 1; phase 2 inventory; phase 2 confirm) + the"
 echo "manual acts listed in the protocol §8."
