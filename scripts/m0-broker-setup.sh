@@ -97,6 +97,13 @@ if [[ ! -f /home/$BROKER/.ssh/id_ed25519 ]]; then
   echo "Then PROVE push works: sudo -u $BROKER git ls-remote $EVID"
 fi
 [[ -f /home/$BROKER/.m0-evidence-remote ]] || echo "$EVID" > /home/$BROKER/.m0-evidence-remote
+# rev-12 (ChatGPT re-pin-10 P0): the independent durable halt mirror MUST be
+# provisioned, not left optional. Separate top-level path on a DIFFERENT
+# filesystem (runner --verify enforces st_dev difference + writability; if this
+# directory shares a filesystem with the state root, verify FAILS and the owner
+# must mount a separate volume — fail-closed provisioning, no silent default).
+HALT_MIRROR="${M0_HALT_MIRROR:-/var/lib/m0-broker-halt}"
+install -m 0750 -d -o "$BROKER" -g "$BROKER" "$HALT_MIRROR"
 # systemd unit (the thing that makes 'not a daemon' false).
 cat > /etc/systemd/system/m0-broker.service <<EOF
 [Unit]
@@ -107,12 +114,13 @@ Wants=network-online.target
 [Service]
 User=$BROKER
 Group=$BROKER
-ExecStart=/usr/bin/python3 /opt/m0-broker/runner.py --daemon
+ExecStart=/usr/bin/python3 /opt/m0-broker/runner.py --daemon --halt-mirror-dir $HALT_MIRROR
 Restart=on-failure
+RestartPreventExitStatus=4
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/opt/m0-broker
+ReadWritePaths=/opt/m0-broker $HALT_MIRROR
 EOF
 systemctl daemon-reload
 systemctl enable --now m0-broker   # script starts it; active is a cutover gate

@@ -67,7 +67,8 @@ rev-5 repairs (ChatGPT re-pin-3 REJECT at 1ce2b3c — the five P0s):
   valid+authorized executes; valid+unauthorized refuses; malformed JSON and
   missing/invalid request IDs produce invalid-request refusal records.
 - Real --once mode (default: exactly one fetch/process/publish cycle, then exit;
-  exit 3 if publication is pending). --daemon loops. Rev-4's prompt claimed
+  exit 3 if publication is pending; exit 4 on an accounting halt —
+  systemd RestartPreventExitStatus=4, no auto-restart). --daemon loops. Rev-4's prompt claimed
   --once existed; it did not — correction on record, ChatGPT re-pin-3 §3.
 - Owner principal is read from broker config, matching §3.3 (rev-4 doc said the
   plan declared it; the protocol text is corrected to match this code).
@@ -89,6 +90,10 @@ STATE_DEFAULT = "/opt/m0-broker/state"
 # written whenever post-spawn accounting fails. While it exists NO pass may
 # dispatch any execution — the restart/daemon retry cannot walk past the halt.
 ACCOUNTING_HALT_PATH = "accounting-halt.json"
+EXIT_OK = 0
+EXIT_PENDING = 3     # ordinary publication-pending: retry is safe
+EXIT_ACCOUNTING_HALT = 4   # rev-12: supervisor must NOT auto-restart (systemd
+                           # RestartPreventExitStatus=4); recovery is an owner act
 # rev-11 (Claude re-pin-9 blocking; ChatGPT re-pin-9 P0 corollary): in-process
 # latch. The durable marker is the cross-RESTART latch; this is the cross-PASS
 # latch for the lifetime of THIS process, set whenever the durable marker could
@@ -504,7 +509,8 @@ def refuse(L: Ledger, rid: str, reason: str, req_hash: str = "",
 
 def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     """One fetch/process/publish cycle. Returns 0 ok, 2 fetch/reset failure,
-    3 publication still pending (caller retries or exits)."""
+    3 publication still pending (caller retries or exits), 4 accounting halt
+    (rev-12: fail-closed stop — supervisor must NOT auto-restart)."""
     try:
         git_checked(a.repo, "fetch", "origin", a.branch)
         git_checked(a.repo, "reset", "--hard", f"origin/{a.branch}")
@@ -519,21 +525,29 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     halt_marker = Path(L.root) / ACCOUNTING_HALT_PATH
     # rev-11: the mirror (if configured and not the same dir) is ALSO a stop
     # condition — an independent durable copy that survives a state-root wipe.
+    # rev-12 (Claude non-blocking): Path.exists() itself can raise OSError on a
+    # stale network mount; a read failure on the mirror is treated as a stop
+    # (fail closed), never as "no marker".
     mirror_marker = None
+    mirror_stop = False
     _mir = getattr(L, "halt_mirror_dir", "")
     if _mir and Path(_mir) != Path(L.root):
         mirror_marker = Path(_mir) / ACCOUNTING_HALT_PATH
-    if ACCOUNTING_LATCH or halt_marker.exists() or (
-            mirror_marker is not None and mirror_marker.exists()):
+        try:
+            mirror_stop = mirror_marker.exists()
+        except OSError as e:
+            log(f"MIRROR-READ-FAILED: {mirror_marker} ({e}) — treating as halt "
+                "(fail closed, rev-12)")
+            mirror_stop = True
+    if ACCOUNTING_LATCH or halt_marker.exists() or mirror_stop:
         _why = ("in-process latch set" if ACCOUNTING_LATCH
                 else "durable marker present"
-                + (f" (+ mirror {mirror_marker})"
-                   if mirror_marker is not None and mirror_marker.exists() else ""))
+                + (" (+ mirror)" if mirror_stop else ""))
         log(f"ACCOUNTING-HALT: {_why}; this pass "
             "dispatches NOTHING — owner must repair the ledger, confirm the "
             "affected child outcome, and remove the marker to re-authorize "
-            "(§3.3 rev-11). exit 3")
-        return 3
+            "(§3.3 rev-12). exit 4 (RestartPreventExitStatus — no auto-restart)")
+        return EXIT_ACCOUNTING_HALT
     plan = verify_plan(a.repo, allowed_signers, a.owner_principal)
     q = Path(a.repo) / QUEUE_PATH
     # rev-7 (Claude re-pin-5): read the queue as BYTES and decode per line, so one
@@ -753,19 +767,32 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             # 'started' was written.
             exit_code, stdout, stderr = None, "", ""
             err = f"SPAWN-FAILED ({type(e).__name__}, never executed): {e}"
-            durable_write(L.record(rid), {
-                "id": rid, "wave": plan["wave"], "plan_digest": plan.get("plan_digest"),
-                "signed_by": plan.get("signed_by"),
-                "started": started, "ended": now(),
-                "request_line_sha256": req_hash, "request_raw": raw,
-                "argv": entry["argv"], "runner_computed_digest": own_digest,
-                "caller_supplied_digest": req.get("command_digest"),
-                "max_runs": entry["max_runs"], "artifact_contract": entry["artifacts"],
-                "exit": None, "stdout": "", "stderr": "", "error": err,
-                "spawn_succeeded": False,
-                "artifact_digests": art})
-            L.save(rid, "executed", note="spawn failed; definite failure recorded",
-                   req_hash=req_hash)
+            # rev-12 (Claude re-pin-10 non-blocking): the definite-failure record
+            # write is now guarded too — if IT fails, that is itself an
+            # accounting failure (halt marker + latch, no crash loop).
+            try:
+                durable_write(L.record(rid), {
+                    "id": rid, "wave": plan["wave"], "plan_digest": plan.get("plan_digest"),
+                    "signed_by": plan.get("signed_by"),
+                    "started": started, "ended": now(),
+                    "request_line_sha256": req_hash, "request_raw": raw,
+                    "argv": entry["argv"], "runner_computed_digest": own_digest,
+                    "caller_supplied_digest": req.get("command_digest"),
+                    "max_runs": entry["max_runs"], "artifact_contract": entry["artifacts"],
+                    "exit": None, "stdout": "", "stderr": "", "error": err,
+                    "spawn_succeeded": False,
+                    "artifact_digests": art})
+                L.save(rid, "executed", note="spawn failed; definite failure recorded",
+                       req_hash=req_hash)
+            except OSError as e2:
+                accounting_halt = True
+                write_accounting_halt(L, rid, f"SPAWN-FAILED definite record "
+                                    f"write failed ({type(e2).__name__}: {e2})",
+                                    use_key=use_key, argv=entry["argv"])
+                log(f"ACCOUNTING-HALT {rid}: SPAWN-FAILED record write failed "
+                    f"({type(e2).__name__}: {e2}) — halt marker attempted, "
+                    "exit 4")
+                break
             log(f"SPAWN-FAILED {rid}: {e}")
             continue
         # rev-8 (Claude re-pin-6 REQUIRED — the rev-7 regression): once Popen has
@@ -833,7 +860,7 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
         # budget, and the pass kept dispatching. Fix: the accounting block is
         # fail-closed as ONE unit. ANY failure => durable halt marker + state
         # stays 'started' (restart -> UNPROVEN hold for the same id), this pass
-        # STOPS dispatching, publication is withheld, exit 3. A subsequent pass
+        # STOPS dispatching, publication is withheld, exit 4 (no auto-restart). A subsequent pass
         # dispatches NOTHING while the marker exists (top of run_pass), so
         # neither a daemon retry nor a systemd restart can hand a fresh request
         # id another attempt. Ordering: the bump is attempted FIRST; if it
@@ -843,7 +870,7 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
         # record even after the owner removes the marker and repairs the
         # counter. Residual limit, stated not hidden: if BOTH the counter write
         # AND the record write fail, only owner recovery (§3.3 rev-10) can
-        # re-authorize; the halt marker + exit 3 stay loud in that state.
+        # re-authorize; the halt marker + exit 4 stay loud in that state.
         bump_failed = None
         try:
             bump_usage(L, use_key)  # consumed the moment the child was run
@@ -880,7 +907,7 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
                 f"({type(e).__name__}: {e}) — child RAN, budget consumed; state "
                 "held 'started' (restart -> UNPROVEN), durable halt marker "
                 "written (in-process latch set if that write failed), pass "
-                "halted, publication withheld, exit 3; OWNER MUST "
+                "halted, publication withheld, exit 4; OWNER MUST "
                 "repair the ledger and remove the marker")
             break
         try:
@@ -896,7 +923,7 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
                                 use_key=use_key, argv=entry["argv"])
             log(f"ACCOUNTING-HALT {rid}: state save failed ({type(e).__name__}: "
                 f"{e}) — record durable, halt marker written, pass halted, "
-                "exit 3")
+                "exit 4")
             break
         if bump_failed is not None:
             # The counter write failed but the RECORD (the surviving budget
@@ -910,7 +937,7 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             log(f"ACCOUNTING-HALT {rid}: budget counter write failed "
                 f"({bump_failed}) — child RAN; durable record written (history "
                 "preserves the budget for fresh ids), state executed; halt "
-                "marker written, publication withheld, exit 3; OWNER: repair "
+                "marker written, publication withheld, exit 4; OWNER: repair "
                 "the counter or rely on record-history accounting, then remove "
                 "the marker (§3.3 rev-10)")
             break
@@ -921,8 +948,12 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
         # rev-10: an accounting failure means the ledger evidence set for THIS
         # pass is incomplete; publishing partial evidence of a run that just
         # lost its accounting trail is worse than a visible pending exit.
-        log("PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 3")
-        return 3
+        # rev-12: exit 4, NOT 3 — the supervisor must not auto-restart an
+        # accounting halt (ChatGPT re-pin-10 P0: rc 3 + Restart=on-failure
+        # defeated the in-process latch by design).
+        log("PUBLISH-HELD: accounting halt this pass — evidence withheld, "
+            "exit 4 (no auto-restart; owner recovery required)")
+        return EXIT_ACCOUNTING_HALT
     pend = L.pending()
     if not pend:
         return 0
@@ -1018,6 +1049,36 @@ def main() -> None:
             Path(a.state_dir).mkdir(parents=True, exist_ok=True)
         except OSError as e:
             problems.append(f"state_dir not writable: {a.state_dir} ({e})")
+        # rev-12 (ChatGPT re-pin-10 P0): the independent durable halt mirror is
+        # a REQUIRED part of the deployment, not an optional extra. Without it
+        # an all-durable-paths-failed halt has NO cross-restart stop (the
+        # in-process latch dies with the process), and §3.3's bounded-residual
+        # claim is false. Verify therefore FAILS unless: mirror configured,
+        # distinct path, exists + writable, and on a DIFFERENT filesystem
+        # (st_dev) than the state root — otherwise it shares the state root's
+        # fate and is not independent. Owner remedies by mounting a separate
+        # volume and re-running setup/verify.
+        if not a.halt_mirror_dir:
+            problems.append("halt_mirror_dir not configured — accounting halt "
+                            "has no cross-restart durable stop (§3.3 rev-12)")
+        else:
+            if Path(a.halt_mirror_dir) == Path(a.state_dir):
+                problems.append("halt_mirror_dir == state_dir — not independent")
+            try:
+                Path(a.halt_mirror_dir).mkdir(parents=True, exist_ok=True)
+                probe = Path(a.halt_mirror_dir) / ".verify-probe"
+                probe.write_text("ok")
+                probe.unlink()
+                if (Path(a.halt_mirror_dir).stat().st_dev
+                        == Path(a.state_dir).stat().st_dev):
+                    problems.append(
+                        f"halt_mirror_dir {a.halt_mirror_dir} shares filesystem "
+                        f"(st_dev) with state_dir {a.state_dir} — mount a "
+                        "separate volume; a correlated storage failure would "
+                        "kill both stores")
+            except OSError as e:
+                problems.append(f"halt_mirror_dir not writable: "
+                                f"{a.halt_mirror_dir} ({e})")
         if Path(a.repo).is_dir():
             v = verify_plan(a.repo, allowed_signers, a.owner_principal)
             if v.get("why", "").startswith("plan signature FAILED"):
@@ -1038,29 +1099,22 @@ def main() -> None:
                 if push_fails >= PUSH_FAIL_LIMIT:
                     sys.exit(2)   # visible failure; systemd backoff restart
                 time.sleep(a.poll * 3)
-            elif rc == 3:
-                # rev-11 (Claude re-pin-9 blocking): an ACCOUNTING halt (in-process
-                # latch set, or durable marker present) is a manual-recovery
-                # boundary, not a transient — retrying in-process or counting
-                # toward PUSH_FAIL_LIMIT would let a daemon keep running against
-                # a ledger it cannot trust. Exit immediately; systemd restarts
-                # the process, and the fresh process re-refuses at the top of
-                # run_pass via the durable marker (P0-22b). Ordinary
-                # publication-pending rc 3 (no latch, no marker) keeps the
-                # bounded-retry path.
-                if (ACCOUNTING_LATCH
-                        or (Path(L.root) / ACCOUNTING_HALT_PATH).exists()
-                        or (getattr(L, "halt_mirror_dir", "")
-                            and Path(L.halt_mirror_dir) != Path(L.root)
-                            and (Path(L.halt_mirror_dir)
-                                 / ACCOUNTING_HALT_PATH).exists())):
-                    log("DAEMON-EXIT: accounting halt — no retry (manual "
-                        "owner recovery required, §3.3 rev-11)")
-                    sys.exit(3)
+            elif rc == EXIT_PENDING:
+                # rev-12: ordinary publication-pending only. An accounting halt
+                # now arrives as rc 4, never through here.
                 push_fails += 1
                 if push_fails >= PUSH_FAIL_LIMIT:
-                    sys.exit(3)
+                    sys.exit(EXIT_PENDING)
                 time.sleep(a.poll * 3)
+            elif rc == EXIT_ACCOUNTING_HALT:
+                # rev-12 (ChatGPT re-pin-10 P0): the halt path is NEVER a retry
+                # path. Exit with the supervisor-visible halt status so systemd
+                # (Restart=on-failure + RestartPreventExitStatus=4) stays down;
+                # recovery is an explicit owner act (repair ledger, confirm the
+                # child outcome, remove marker, systemctl restart).
+                log("DAEMON-EXIT: accounting halt — no retry (manual owner "
+                    "recovery required, §3.3 rev-12)")
+                sys.exit(EXIT_ACCOUNTING_HALT)
             else:
                 push_fails = 0
                 time.sleep(a.poll)

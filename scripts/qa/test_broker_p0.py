@@ -18,7 +18,7 @@ daemon immediate exit), the guarded started-save and publish-copy
 correctness legs (P0-22h/22i/22j), the exact isolated timeout-budget leg
 (P0-17e2c), and the P0-24 pid-gone enhancement. Result counts are NEVER
 asserted from this sentence: the suite row is re-counted from
-the committed scripts/qa/run-artifacts/rev11_test_atpin.log (re-counted from
+the committed scripts/qa/run-artifacts/rev12_test_atpin.log (re-counted from
 that artifact, never from this sentence) (ChatGPT re-pin-7 P1: the result
 row cites the artifact committed IN this repo, not a /tmp scratch log; the
 review pin is recorded inside that artifact's header, not hardcoded here so
@@ -1232,7 +1232,7 @@ def main():
         #
         # P0-22a/22b: budget-COUNTER write fails after a real spawn ->
         #   (a) the completion record STILL lands (surviving second ledger), the
-        #       pass halts (exit 3), publication is withheld;
+        #       pass halts (exit 4, rev-12), publication is withheld;
         #   (b) a durable accounting-halt marker now blocks ALL dispatch on EVERY
         #       later pass — daemon retry / restart included;
         #   (c) owner removes the marker and the counter file is repaired: the
@@ -1261,9 +1261,9 @@ def main():
         # what rev-10 withholds, so the published clone must NOT contain r22 yet.
         local_rec22 = state22 / "records" / "r22.json"
         rec22 = json.loads(local_rec22.read_text()) if local_rec22.exists() else None
-        check("P0-22a budget-counter write failure post-spawn -> pass halts (exit 3), "
+        check("P0-22a budget-counter write failure post-spawn -> pass halts (exit 4), "
               "publication withheld, completion record STILL durable (second ledger)",
-              exit22 == 3 and rec22 is not None
+              exit22 == 4 and rec22 is not None
               and rec22.get("spawn_succeeded") is True and "exit" in rec22
               and "BUDGET-COUNTER-WRITE-FAILED" in str(rec22.get("error", ""))
               and mk22.exists()
@@ -1276,7 +1276,7 @@ def main():
         exit22b = runner_mod.run_pass(a22, Path(tmp) / "allowed_signers", L22)
         check("P0-22b durable accounting-halt marker blocks ALL dispatch on a LATER "
               "pass (daemon retry cannot walk past the halt)",
-              exit22b == 3 and not mk22b.exists()
+              exit22b == 4 and not mk22b.exists()
               and (state22 / runner_mod.ACCOUNTING_HALT_PATH).exists(),
               f"exit={exit22b} marker22b={mk22b.exists()}")
         # (c) owner removes the marker (disk repaired); counter file was never
@@ -1327,7 +1327,7 @@ def main():
                 exit22d = runner_mod.run_pass(a22d, Path(tmp) / "allowed_signers", L22d)
         check("P0-22d completion-record write failure post-spawn -> same halt, marker "
               "written, publication withheld (no executed-without-record state)",
-              exit22d == 3 and (state22d / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              exit22d == 4 and (state22d / runner_mod.ACCOUNTING_HALT_PATH).exists()
               and mk22d.exists()
               and next((x for x in all_records(clone) if x.get("id") == "r22d"),
                        None) is None,
@@ -1495,6 +1495,16 @@ def main():
         #   P0-22j  publish copy is guarded: an unreadable evidence file leaves
         #           the record pending and the NEXT pass retries the copy
         #           (Claude re-pin-9 non-blocking 2).
+        #   P0-22k  ChatGPT re-pin-10 P0 CLOSED end-to-end: whole-state-root
+        #           unwritable + provisioned cross-fs mirror -> a FRESH runner
+        #           process (latch reset, real subprocess) refuses ALL dispatch
+        #           rc 4 on the mirror alone; owner clears -> dispatches again;
+        #           setup unit pins RestartPreventExitStatus=4.
+        #   P0-22l  --verify ENFORCES an independent mirror (absent / equal /
+        #           same-st_dev all fail verification) — §3.3's stop survives a
+        #           restart only because provisioning requires the mirror.
+        #   P0-22m  unreadable mirror (Path.exists -> OSError) is a halt, not a
+        #           miss: fail closed (Claude re-pin-10 non-blocking).
         # ==================================================================
         # ---- P0-22f: in-process latch (marker write fails) ---------------
         mk22f1, mk22f2 = (Path(tmp) / f"marker22f{i}" for i in (1, 2))
@@ -1524,12 +1534,12 @@ def main():
             trip22f["on"] = True
             enqueue(clone, [{"id": "r22f2", "argv": argv22f2}])
             exit22f2 = runner_mod.run_pass(a22f, Path(tmp) / "allowed_signers", L22f)
-        check("P0-22f halt-marker WRITE failure sets the in-process latch: a SECOND "
+        check("P0-22f counter-write failure + halt-marker WRITE failure (record write succeeds, no mirror configured for THIS leg) sets the in-process latch: a SECOND "
               "pass in the SAME process, fresh request id, dispatches NOTHING "
               "(no durable record of the first run exists)",
-              exit22f1 == 3 and latched_f is True and mk22f1.exists()
+              exit22f1 == 4 and latched_f is True and mk22f1.exists()
               and not (state22f / runner_mod.ACCOUNTING_HALT_PATH).exists()
-              and exit22f2 == 3 and not mk22f2.exists()
+              and exit22f2 == 4 and not mk22f2.exists()
               and not (state22f / "records" / "r22f2.json").exists(),
               f"e1={exit22f1} latch={latched_f} e2={exit22f2}")
         runner_mod.ACCOUNTING_LATCH = latch0   # fresh-process semantics below
@@ -1567,7 +1577,7 @@ def main():
               "independent MIRROR marker lands (recording use_key/argv of the "
               "command that RAN) and a FRESH process with a fresh request id "
               "refuses dispatch at the mirror",
-              exit22g == 3 and mk22g.exists()
+              exit22g == 4 and mk22g.exists()
               and not (state22g / "records" / "r22g.json").exists()
               and not (state22g / runner_mod.ACCOUNTING_HALT_PATH).exists()
               and mirror_marker_landed
@@ -1581,9 +1591,9 @@ def main():
         rp22g = run_broker(tmp, home, "--daemon", "--state-dir", str(state22g),
                            "--halt-mirror-dir", str(mirror22g))
         check("P0-22g FRESH runner process refuses ALL dispatch on the mirror "
-              "marker alone (state root has NO marker), daemon exits rc 3, "
-              "nothing executes",
-              rp22g.returncode == 3 and "ACCOUNTING-HALT" in rp22g.stdout
+              "marker alone (state root has NO marker), daemon exits rc 4 "
+              "(RestartPreventExitStatus — NO auto-restart), nothing executes",
+              rp22g.returncode == 4 and "ACCOUNTING-HALT" in rp22g.stdout
               and "DAEMON-EXIT" in rp22g.stdout
               and not (state22g / runner_mod.ACCOUNTING_HALT_PATH).exists()
               and not mk22g2.exists(),
@@ -1637,10 +1647,12 @@ def main():
         check("P0-22g2 total-durable-failure residual: with counter+record+"
               "marker+mirror ALL failing, nothing durable survives — the latch "
               "still blocks every later pass IN THIS PROCESS (fresh id refused, "
-              "exit 3); across a restart §3.3 rev-11 declares re-dispatch "
-              "possible and the loud log names use_key/argv for owner accounting",
-              exit22r == 3 and mk22r.exists() and residual_latched is True
-              and exit22r2 == 3 and not mk22r2.exists()
+              "exit 4). THIS leg is the same-process latch only: the fresh-"
+              "process cross-restart case is P0-22k (rc-4 no auto-restart + "
+              "mirror-provisioned stop). §3.3 rev-12 states the residual "
+              "precisely and the loud log names use_key/argv for accounting",
+              exit22r == 4 and mk22r.exists() and residual_latched is True
+              and exit22r2 == 4 and not mk22r2.exists()
               and not (state22r / runner_mod.ACCOUNTING_HALT_PATH).exists()
               and not (mirror22r / runner_mod.ACCOUNTING_HALT_PATH).exists()
               and not (state22r / "records" / "r22r.json").exists(),
@@ -1667,9 +1679,9 @@ def main():
             trip22h["on"] = True
             exit22h = runner_mod.run_pass(a22h, Path(tmp) / "allowed_signers", L22h)
         check("P0-22h state-SAVE failure after a durable record -> same halt: "
-              "exit 3, marker durable, publication withheld, record kept "
+              "exit 4 (rev-12 rc split), marker durable, publication withheld, record kept "
               "(third accounting site covered — ChatGPT re-pin-9 nb 4)",
-              exit22h == 3 and (state22h / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              exit22h == 4 and (state22h / runner_mod.ACCOUNTING_HALT_PATH).exists()
               and (state22h / "records" / "r22h.json").exists()
               and mk22h.exists()
               and next((x for x in all_records(clone) if x.get("id") == "r22h"),
@@ -1754,6 +1766,145 @@ def main():
               f"clone_file={(clone / 'workflows/m0-evidence/records/r22j.json').exists()} "
               f"log={_buf22j.getvalue()[-200:]}")
 
+        # ---- P0-22k: the fresh-PROCESS stop ChatGPT re-pin-10 demanded ------
+        # ChatGPT's scenario verbatim: counter, completion record AND primary
+        # halt marker all fail; the mirror IS provisioned (rev-12 --verify
+        # requires it on a DIFFERENT filesystem, mirrored here via
+        # tempfile.mkdtemp on /dev/shm). Prove: (1) the mirror holds the halt
+        # while the state root has no marker; (2) an in-process pass is blocked
+        # rc 4; (3) the latch is RESET to simulate a real restart and a
+        # GENUINELY FRESH runner PROCESS (subprocess; no inherited state)
+        # refuses a fresh id rc 4, dispatches nothing, on the mirror alone;
+        # (4) the owner clears the mirror -> the same fresh-process invocation
+        # now dispatches normally (the stop is the mirror, not a permanent
+        # brick); (5) the provisioned systemd unit carries
+        # RestartPreventExitStatus=4, so a real supervisor does not
+        # auto-restart past the rc-4 halt at all (ChatGPT re-pin-10 P0 closed
+        # at BOTH layers: exit status + independent durable stop).
+        import tempfile as _tf22
+        crossfs = Path(_tf22.mkdtemp(prefix="m0-crossfs-", dir="/dev/shm"))
+        mirror22k = crossfs / "mirror"
+        mirror22k.mkdir()
+        mk22k = Path(tmp) / "marker22k"
+        mk22k2 = Path(tmp) / "marker22k2"
+        argv22k = ["touch", str(mk22k)]
+        state22k = Path(tmp) / "state22k"
+        a22k = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22k), owner_principal=PRINCIPAL)
+        L22k = runner_mod.Ledger(str(state22k), str(mirror22k))
+        trip22k = {"on": False}
+        def durable22k(path, text):
+            # the disk fills DURING execution: the pre-spawn started-save and
+            # the final completion record land; only counter-time writes (used
+            # by the bump_usage patch) and the halt marker's primary write
+            # fail — the exact ChatGPT scenario minus the child's own output.
+            q = str(path)
+            if trip22k["on"] and str(mirror22k) not in q and (
+                    (str(state22k) + os.sep) in q
+                    or runner_mod.ACCOUNTING_HALT_PATH in q):
+                raise OSError("ENOSPC simulated: state root full")
+            return real_durable(path, text)
+        write_plan(clone, [argv22k, ["touch", str(mk22k2)]])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22k", "argv": argv22k}])
+        def bump22k(*argl, **kw):
+            trip22k["on"] = True
+            raise OSError("ENOSPC: counter")
+        with mock.patch.object(runner_mod, "bump_usage", side_effect=bump22k), \
+             mock.patch.object(runner_mod, "durable_write", side_effect=durable22k):
+            exit22k1 = runner_mod.run_pass(a22k, Path(tmp) / "allowed_signers", L22k)
+        latch_after22k = runner_mod.ACCOUNTING_LATCH
+        runner_mod.ACCOUNTING_LATCH = False          # simulate the restart
+        mirror_only_stop = ((mirror22k / runner_mod.ACCOUNTING_HALT_PATH).exists()
+                            and not (state22k / runner_mod.ACCOUNTING_HALT_PATH).exists())
+        exit22k2 = runner_mod.run_pass(a22k, Path(tmp) / "allowed_signers", L22k)
+        # a queue line added AFTER the halted pass: only a fresh process would
+        # ever see it — exactly ChatGPT's "a fresh request id after restart".
+        enqueue(clone, [{"id": "r22k2", "argv": ["touch", str(mk22k2)]}])
+        fresh22k = run_broker(tmp, home, "--once", "--state-dir", str(state22k),
+                              "--halt-mirror-dir", str(mirror22k))
+        r22k_before_clear = mk22k2.exists()   # nothing dispatched while stopped
+        (mirror22k / runner_mod.ACCOUNTING_HALT_PATH).unlink()   # owner clears
+        fresh22k2 = run_broker(tmp, home, "--once", "--state-dir", str(state22k),
+                               "--halt-mirror-dir", str(mirror22k))
+        unit22k = (ROOT / "scripts" / "m0-broker-setup.sh").read_text()
+        check("P0-22k fresh-process cross-restart stop (ChatGPT re-pin-10 P0): "
+              "state-root-unwritable scenario — counter+record+primary marker all "
+              "fail, mirror (provisioned, separate fs) lands; same-process pass "
+              "blocked rc 4; latch reset (restart simulated) and a FRESH runner "
+              "PROCESS refuses the queue rc 4 with zero dispatch on the mirror "
+              "alone; owner clears mirror -> fresh process dispatches normally "
+              "(exit 0, fresh child ran); setup unit sets "
+              "RestartPreventExitStatus=4 so systemd does not auto-restart past rc 4",
+              exit22k1 == 4 and mk22k.exists() and latch_after22k is True
+              and mirror_only_stop and exit22k2 == 4
+              and fresh22k.returncode == 4 and fresh22k.cycles == 0
+              and not r22k_before_clear
+              and fresh22k2.returncode == 0 and fresh22k2.cycles == 1
+              and mk22k2.exists()
+              and "RestartPreventExitStatus=4" in unit22k
+              and "Restart=on-failure" in unit22k,
+              f"e1={exit22k1} mo={mirror_only_stop} e2={exit22k2} "
+              f"fresh={fresh22k.returncode}/{fresh22k.cycles} r2={mk22k2.exists()} "
+              f"cleared={fresh22k2.returncode}/{fresh22k2.cycles}")
+
+        # ---- P0-22l: --verify ENFORCES the mirror (ChatGPT re-pin-10 P0) ----
+        # §3.3's bounded-residual claim is only true of what setup actually
+        # PROVISIONS. --verify must therefore FAIL when the mirror is
+        # unconfigured, equal to the state dir, or shares its filesystem
+        # (st_dev) — a correlated storage failure would kill both stores.
+        fresh22l0 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
+                               "--halt-mirror-dir", str(mirror22k))
+        fresh22l1 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k))
+        fresh22l2 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
+                               "--halt-mirror-dir", str(state22k))
+        fresh22l3 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
+                               "--halt-mirror-dir", str(Path(tmp) / "state22k-samefs"))
+        check("P0-22l --verify refuses a deployment without an INDEPENDENT halt "
+              "mirror: unconfigured, equal-to-state-dir, and same-st_dev mirror "
+              "each FAIL verification (exit 1, loud named reason); a separate-"
+              "filesystem mirror verifies OK (exit 0) — §3.3's cross-restart stop "
+              "is a provisioning requirement, not an owner option",
+              fresh22l0.returncode == 0 and "VERIFY OK" in fresh22l0.stdout
+              and fresh22l1.returncode == 1 and "not configured" in fresh22l1.stdout
+              and fresh22l2.returncode == 1 and "not independent" in fresh22l2.stdout
+              and fresh22l3.returncode == 1 and "shares filesystem" in fresh22l3.stdout,
+              f"v0={fresh22l0.returncode} v1={fresh22l1.returncode} "
+              f"v2={fresh22l2.returncode} v3={fresh22l3.returncode} "
+              f"o1={fresh22l1.stdout[-160:]} o3={fresh22l3.stdout[-160:]}")
+
+        # ---- P0-22m: mirror unreadable => fail CLOSED (Claude re-pin-10 nb) --
+        # Path.exists() itself raises OSError on a stale/unmounted mount. An
+        # unreadable mirror is treated as a halt (stop), never as 'no marker'.
+        state22m, mirror22m = (Path(tmp) / d for d in ("state22m", "mirror22m"))
+        mirror22m.mkdir()
+        mk22m = Path(tmp) / "marker22m"
+        argv22m = ["touch", str(mk22m)]
+        a22m = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22m), owner_principal=PRINCIPAL)
+        L22m = runner_mod.Ledger(str(state22m), str(mirror22m))
+        write_plan(clone, [argv22m])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22m", "argv": argv22m}])
+        real_exists = Path.exists
+        def exists22m(self, **kw):
+            if str(self).startswith(str(mirror22m)):
+                raise OSError("ESTALE simulated: stale mount on halt mirror")
+            return real_exists(self, **kw)
+        _buf22m = _io22i.StringIO()
+        def _cap22m(msg):
+            _buf22m.write(str(msg) + "\n")
+        with mock.patch.object(Path, "exists", new=exists22m), \
+             mock.patch.object(runner_mod, "log", side_effect=_cap22m):
+            exit22m = runner_mod.run_pass(a22m, Path(tmp) / "allowed_signers", L22m)
+        check("P0-22m halt-mirror read failure (Path.exists raising OSError on a "
+              "stale mount) is treated as a halt: loud MIRROR-READ-FAILED line, "
+              "rc 4, nothing dispatched, no crash (Claude nb: fail closed)",
+              exit22m == 4 and "MIRROR-READ-FAILED" in _buf22m.getvalue()
+              and "ACCOUNTING-HALT" in _buf22m.getvalue()
+              and not mk22m.exists(),
+              f"e={exit22m} log={_buf22m.getvalue()[-220:]}")
+
         # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --
         # The prompt promised, and rev-10 did not deliver: (1) the timeout
         # command's EXACT canonical_sha256([argv, [], 1]) usage file equals 1;
@@ -1788,7 +1939,9 @@ def main():
               cnt17c == 1 and removed_usage >= 1
               and r17e3 is not None
               and "BUDGET-EXHAUSTED" in r17e3.get("reason", "")
-              and "refused" in (r17e3.get("status", "") or "refused"),
+              and "status" not in r17e3,   # rev-12 (Claude re-pin-10): a refusal
+              # record carries NO status key — the old
+              # 'refused' in (get("status") or "refused") was vacuous.
               f"cnt={cnt17c} removed_usage={removed_usage} "
               f"r17e3={str(r17e3)[:200]} "
               f"state={(state / 'state' / 'r17e3.json').read_text() if (state / 'state' / 'r17e3.json').exists() else None}")
