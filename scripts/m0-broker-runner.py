@@ -89,6 +89,13 @@ STATE_DEFAULT = "/opt/m0-broker/state"
 # written whenever post-spawn accounting fails. While it exists NO pass may
 # dispatch any execution — the restart/daemon retry cannot walk past the halt.
 ACCOUNTING_HALT_PATH = "accounting-halt.json"
+# rev-11 (Claude re-pin-9 blocking; ChatGPT re-pin-9 P0 corollary): in-process
+# latch. The durable marker is the cross-RESTART latch; this is the cross-PASS
+# latch for the lifetime of THIS process, set whenever the durable marker could
+# NOT be persisted. While True, run_pass refuses before any dispatch and main
+# exits the daemon immediately — there is no in-process retry after an
+# unprovable accounting failure.
+ACCOUNTING_LATCH = False
 
 def now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat()
@@ -152,8 +159,11 @@ def durable_write(path: Path, obj) -> None:
 class Ledger:
     """Durable per-request state + evidence, OUTSIDE the git worktree (a
     `reset --hard` between passes must never destroy execution history)."""
-    def __init__(self, root: str):
+    def __init__(self, root: str, halt_mirror_dir: str = ""):
         self.root = Path(root)
+        # rev-11: optional independent durable mirror dir for the accounting
+        # halt marker (ChatGPT re-pin-9 P0); "" = disabled (mirror = state root).
+        self.halt_mirror_dir = halt_mirror_dir
     def state(self, rid: str) -> Path:
         return self.root / "state" / f"{rid}.json"
     def record(self, rid: str) -> Path:
@@ -372,22 +382,56 @@ def usage_count(L: Ledger, use_key: str):
     except (json.JSONDecodeError, ValueError, OSError) as e:
         return f"CORRUPT:{e}"
 
-def write_accounting_halt(L: Ledger, rid: str, why: str) -> None:
+def write_accounting_halt(L: Ledger, rid: str, why: str, use_key=None,
+                          argv=None) -> None:
     """rev-10 (ChatGPT re-pin-8 blocking P0): durable, pass-independent halt.
     Written at every post-spawn accounting-failure site; its mere existence
     makes every subsequent pass dispatch NOTHING (top of run_pass) until the
-    OWNER repairs the ledger and removes it. Best-effort: if even this marker
-    write fails the in-pass halt + exit 3 still fire, and the log says so."""
+    OWNER repairs the ledger and removes it.
+    rev-11 (Claude re-pin-9 blocking + ChatGPT re-pin-9 P0): the marker write is
+    NOT best-effort. If it fails (the same full/broken disk that broke the
+    counter AND the record write will break it too), ACCOUNTING_LATCH is set:
+    the process refuses every later dispatch (top of run_pass) and the daemon
+    exits immediately — no sleep-and-retry. The marker records use_key,
+    request_id and argv so the owner can account for what RAN before clearing;
+    the failure log carries the same fields for the same reason."""
+    global ACCOUNTING_LATCH
+    body = {"halted_at": now(), "request_id": rid, "reason": why,
+            "use_key": use_key, "argv": argv,
+            "recovery": "owner: repair the failing ledger file, confirm the "
+                        "child outcome (what RAN: use_key/argv here), remove "
+                        "accounting-halt.json (§3.3 rev-11)"}
     try:
-        durable_write(Path(L.root) / ACCOUNTING_HALT_PATH,
-                      {"halted_at": now(), "request_id": rid, "reason": why,
-                       "recovery": "owner: repair the failing ledger file, "
-                                   "confirm the child outcome, remove "
-                                   "accounting-halt.json (§3.3 rev-10)"})
+        durable_write(Path(L.root) / ACCOUNTING_HALT_PATH, body)
+        mirror = getattr(L, "halt_mirror_dir", "")
+        if mirror and Path(mirror) != Path(L.root):
+            # rev-11: best-effort MIRROR of a PRIMARY marker that succeeded —
+            # independent durable stop condition if the state root later
+            # disappears. A mirror failure does NOT unlatch anything: the
+            # primary is already durable; log only.
+            try:
+                durable_write(Path(mirror) / ACCOUNTING_HALT_PATH, body)
+            except OSError as me:
+                log(f"ACCOUNTING-HALT-MIRROR-FAILED ({type(me).__name__}: {me}) "
+                    "— primary marker is durable; mirror unavailable")
     except OSError as e:
-        log(f"ACCOUNTING-HALT-MARKER-FAILED ({type(e).__name__}: {e}) — in-pass "
-            "halt still active (exit 3); a restart cannot be proven blocked; "
-            "manual owner intervention REQUIRED before this broker runs again")
+        ACCOUNTING_LATCH = True
+        # rev-11: even when the PRIMARY write fails, attempt the mirror — if it
+        # lands, a fresh process sees a durable stop at the mirror path too.
+        # The latch stays set regardless (conservative).
+        mirror = getattr(L, "halt_mirror_dir", "")
+        if mirror and Path(mirror) != Path(L.root):
+            try:
+                durable_write(Path(mirror) / ACCOUNTING_HALT_PATH, body)
+            except OSError:
+                pass
+        log(f"ACCOUNTING-HALT-MARKER-FAILED ({type(e).__name__}: {e}) — "
+            f"in-process latch SET (this process dispatches nothing further; "
+            "daemon exits immediately, no retry). A restart cannot be proven "
+            "blocked: no durable record of the run exists. OWNER: before "
+            "restarting the broker, check the side effects of the logged "
+            f"command (request_id={rid} use_key={use_key} argv={argv}) — it "
+            "may have executed with no durable record")
 
 
 def bump_usage(L: Ledger, use_key: str) -> int:
@@ -473,11 +517,22 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     # past the halt and let a fresh request id run despite the broken
     # accounting boundary.
     halt_marker = Path(L.root) / ACCOUNTING_HALT_PATH
-    if halt_marker.exists():
-        log(f"ACCOUNTING-HALT: durable marker present ({halt_marker}); this pass "
+    # rev-11: the mirror (if configured and not the same dir) is ALSO a stop
+    # condition — an independent durable copy that survives a state-root wipe.
+    mirror_marker = None
+    _mir = getattr(L, "halt_mirror_dir", "")
+    if _mir and Path(_mir) != Path(L.root):
+        mirror_marker = Path(_mir) / ACCOUNTING_HALT_PATH
+    if ACCOUNTING_LATCH or halt_marker.exists() or (
+            mirror_marker is not None and mirror_marker.exists()):
+        _why = ("in-process latch set" if ACCOUNTING_LATCH
+                else "durable marker present"
+                + (f" (+ mirror {mirror_marker})"
+                   if mirror_marker is not None and mirror_marker.exists() else ""))
+        log(f"ACCOUNTING-HALT: {_why}; this pass "
             "dispatches NOTHING — owner must repair the ledger, confirm the "
             "affected child outcome, and remove the marker to re-authorize "
-            "(§3.3 rev-10). exit 3")
+            "(§3.3 rev-11). exit 3")
         return 3
     plan = verify_plan(a.repo, allowed_signers, a.owner_principal)
     q = Path(a.repo) / QUEUE_PATH
@@ -668,7 +723,19 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
         # execution lifecycle: started BEFORE the subprocess (durable)
         started = now()
         durable_note = f"argv={json.dumps(entry['argv'])}"
-        L.save(rid, "started", note=durable_note, req_hash=req_hash)
+        try:
+            L.save(rid, "started", note=durable_note, req_hash=req_hash)
+        except OSError as e:
+            # rev-11 (Claude re-pin-9 non-blocking 3): under a full/broken disk
+            # the PRE-spawn started-save can fail. Executing without a durable
+            # 'started' is forbidden: a crash then leaves NO trace at all and a
+            # fresh id could re-run the command. The child was never created
+            # (zero side effects), so this dispatch is skipped loudly and the
+            # pass continues — a crash loop on an unwritable ledger becomes a
+            # visible per-request refusal line instead.
+            log(f"STARTED-SAVE-FAILED {rid}: {e} — NO dispatch (child never "
+                "created); ledger unwritable, request left undispatched")
+            continue
         err = None
         exit_code = None   # rev-9: bound from the top so the cleanup guard below
                            # can branch on it without an UnboundLocalError window
@@ -807,11 +874,13 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
         except OSError as e:
             accounting_halt = True
             write_accounting_halt(L, rid, f"durable completion record write "
-                                f"failed ({type(e).__name__}: {e})")
+                                f"failed ({type(e).__name__}: {e})",
+                                use_key=use_key, argv=entry["argv"])
             log(f"ACCOUNTING-HALT {rid}: durable completion record write failed "
                 f"({type(e).__name__}: {e}) — child RAN, budget consumed; state "
                 "held 'started' (restart -> UNPROVEN), durable halt marker "
-                "written, pass halted, publication withheld, exit 3; OWNER MUST "
+                "written (in-process latch set if that write failed), pass "
+                "halted, publication withheld, exit 3; OWNER MUST "
                 "repair the ledger and remove the marker")
             break
         try:
@@ -823,7 +892,8 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             # ledger that cannot save state is broken beyond trust this pass.
             accounting_halt = True
             write_accounting_halt(L, rid, f"state save failed "
-                                f"({type(e).__name__}: {e})")
+                                f"({type(e).__name__}: {e})",
+                                use_key=use_key, argv=entry["argv"])
             log(f"ACCOUNTING-HALT {rid}: state save failed ({type(e).__name__}: "
                 f"{e}) — record durable, halt marker written, pass halted, "
                 "exit 3")
@@ -835,7 +905,8 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             # not keep granting under the counter until the owner repairs it.
             accounting_halt = True
             write_accounting_halt(L, rid, f"budget counter write failed "
-                                f"({bump_failed}); record + state durable")
+                                f"({bump_failed}); record + state durable",
+                                use_key=use_key, argv=entry["argv"])
             log(f"ACCOUNTING-HALT {rid}: budget counter write failed "
                 f"({bump_failed}) — child RAN; durable record written (history "
                 "preserves the budget for fresh ids), state executed; halt "
@@ -855,6 +926,7 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     pend = L.pending()
     if not pend:
         return 0
+    copy_failed = set()
     for rid in pend:
         for src, reldir in ((L.record(rid), RECORD_DIR), (L.refusal(rid), REFUSAL_DIR)):
             if src.exists():
@@ -864,7 +936,20 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
                 # a UnicodeDecodeError site — an undecodable record crashed the
                 # pass in the publish loop. Evidence must be copied verbatim;
                 # decoding it was never part of the durability contract.
-                dest.write_bytes(src.read_bytes())
+                try:
+                    dest.write_bytes(src.read_bytes())
+                except OSError as e:
+                    # rev-11 (Claude re-pin-9 non-blocking 2): an unreadable
+                    # evidence file must not CRASH the publish phase after a
+                    # successful accounting pass. The record stays pending and
+                    # the next pass retries the copy — loud, visible, retried,
+                    # never silently dropped. rev-11 honesty note: this rid is
+                    # added to copy_failed so the tail of this function does
+                    # NOT mark it published (only a confirmed copy may clear
+                    # pending) and the pass exits 3 = publication pending.
+                    copy_failed.add(rid)
+                    log(f"PUBLISH-COPY-FAILED {rid} {src}: {e} — record stays "
+                        "pending, retried next pass")
     paths = [str(Path(a.repo) / d) for d in (RECORD_DIR, REFUSAL_DIR)
              if (Path(a.repo) / d).exists()]
     if not paths:
@@ -881,8 +966,17 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
         log(f"evidence publication FAILED (state kept, will retry): {e}")
         return 3
     for rid in pend:
+        if rid in copy_failed:
+            continue  # rev-11: no confirmed copy => never mark published
         st = L.load(rid) or {"id": rid}
         durable_write(L.state(rid), {**st, "status": "published", "updated": now()})
+    if copy_failed:
+        # rev-11 (Claude re-pin-9 nb 2 contract): a failed evidence copy means
+        # publication is still pending for those ids — exit 3 (the daemon's
+        # retry signal) even though the push itself succeeded.
+        log(f"publish incomplete: {len(copy_failed)} evidence copy(ies) failed, "
+            "will retry next pass")
+        return 3
     log(f"published {len(pend)} dispositions (durable, confirmed push)")
     return 0
 
@@ -893,6 +987,12 @@ def main() -> None:
     ap.add_argument("--branch", default=c.get("branch", "m0-evidence"))
     ap.add_argument("--poll", type=int, default=c.get("poll", 10))
     ap.add_argument("--state-dir", default=c.get("state_dir", STATE_DEFAULT))
+    # rev-11 (ChatGPT re-pin-9 P0): optional INDEPENDENT durable mirror for the
+    # accounting-halt marker — a second path, ideally a different filesystem
+    # (a config value or this flag; defaults to state_dir, in which case the
+    # mirror is a no-op). A correlated storage failure of the state root can
+    # spare the mirror, so a restart still sees the durable stop condition.
+    ap.add_argument("--halt-mirror-dir", default=c.get("halt_mirror_dir", ""))
     ap.add_argument("--allowed-signers", default=c.get(
         "allowed_signers", str(Path.home() / ".ssh" / "m0-allowed-signers")))
     ap.add_argument("--owner-principal", default=c.get("owner_principal", ""))
@@ -904,7 +1004,7 @@ def main() -> None:
                     help="self-check deps and plan-verify path, then exit 0/1")
     a = ap.parse_args()
     allowed_signers = Path(a.allowed_signers)
-    L = Ledger(a.state_dir)
+    L = Ledger(a.state_dir, a.halt_mirror_dir)
 
     if a.verify:
         problems = []
@@ -939,6 +1039,24 @@ def main() -> None:
                     sys.exit(2)   # visible failure; systemd backoff restart
                 time.sleep(a.poll * 3)
             elif rc == 3:
+                # rev-11 (Claude re-pin-9 blocking): an ACCOUNTING halt (in-process
+                # latch set, or durable marker present) is a manual-recovery
+                # boundary, not a transient — retrying in-process or counting
+                # toward PUSH_FAIL_LIMIT would let a daemon keep running against
+                # a ledger it cannot trust. Exit immediately; systemd restarts
+                # the process, and the fresh process re-refuses at the top of
+                # run_pass via the durable marker (P0-22b). Ordinary
+                # publication-pending rc 3 (no latch, no marker) keeps the
+                # bounded-retry path.
+                if (ACCOUNTING_LATCH
+                        or (Path(L.root) / ACCOUNTING_HALT_PATH).exists()
+                        or (getattr(L, "halt_mirror_dir", "")
+                            and Path(L.halt_mirror_dir) != Path(L.root)
+                            and (Path(L.halt_mirror_dir)
+                                 / ACCOUNTING_HALT_PATH).exists())):
+                    log("DAEMON-EXIT: accounting halt — no retry (manual "
+                        "owner recovery required, §3.3 rev-11)")
+                    sys.exit(3)
                 push_fails += 1
                 if push_fails >= PUSH_FAIL_LIMIT:
                     sys.exit(3)

@@ -10,12 +10,15 @@ traps subprocess.Popen (argv-scoped) to inject ONE non-OSError at the spawn
 call; the writes themselves are real. There is no sshd involvement anywhere —
 the revoke tests operate on authorized_keys FILES directly (the docstring
 previously overclaimed "no mocks"; corrected rev-7, ChatGPT re-pin-5 P1). No
-network. Suite: 20 scenarios / 63 checks — 63 PASS / 0 FAIL / exit 0, run at
-the code pin from a clean `git archive` of it (rev-9 evidence:
-scripts/qa/run-artifacts/rev9_test_atpin.log). Rev-10 adds the across-pass
+network. Rev-10 adds the across-pass
 accounting-halt + decode-safe ledger scenarios (P0-22a-e, P0-23, P0-24,
-P0-17e2b) and makes SKIP count against a clean run; rev-10 evidence is the
-committed scripts/qa/run-artifacts/rev10_test_atpin.log (re-counted from
+P0-17e2b) and makes SKIP count against a clean run. Rev-11 adds the
+halt-fails-stop scenarios (P0-22f/22g/22g2: latch + independent mirror +
+daemon immediate exit), the guarded started-save and publish-copy
+correctness legs (P0-22h/22i/22j), the exact isolated timeout-budget leg
+(P0-17e2c), and the P0-24 pid-gone enhancement. Result counts are NEVER
+asserted from this sentence: the suite row is re-counted from
+the committed scripts/qa/run-artifacts/rev11_test_atpin.log (re-counted from
 that artifact, never from this sentence) (ChatGPT re-pin-7 P1: the result
 row cites the artifact committed IN this repo, not a /tmp scratch log; the
 review pin is recorded inside that artifact's header, not hardcoded here so
@@ -1426,6 +1429,7 @@ def main():
             def __init__(self, real):
                 self._real = real
                 live24["proc"] = self
+                self.pid = real.pid   # rev-11 (Claude re-pin-9 nb 4): real pid
                 self.killed = False
                 self.reaped = False
                 self._boom = True
@@ -1449,12 +1453,345 @@ def main():
             exit24 = runner_mod.run_pass(a24, Path(tmp) / "allowed_signers", L24)
         proc24 = live24.get("proc")
         rec24 = next((x for x in all_records(clone) if x.get("id") == "r24"), None)
+        # rev-11 (Claude re-pin-9 non-blocking 4): PROVE the child is actually
+        # gone — signal 0 on the real pid must raise ESRCH (already reaped),
+        # not merely trust the spy's flags.
+        pid_gone24 = False
+        if proc24 is not None:
+            try:
+                os.kill(proc24.pid, 0)
+            except ProcessLookupError:
+                pid_gone24 = True
+            except PermissionError:
+                pid_gone24 = True   # exists but not ours — never happens here
         check("P0-24 generic post-spawn failure KILLS and REAPS the child (no live "
-              "orphan) and records POST-SPAWN-UNCERTAIN with budget consumed",
+              "orphan — pid verified GONE via signal 0/ESRCH) and records "
+              "POST-SPAWN-UNCERTAIN with budget consumed",
               proc24 is not None and proc24.killed and proc24.reaped is not False
+              and pid_gone24
               and rec24 is not None and rec24.get("spawn_succeeded") is True
               and "POST-SPAWN-UNCERTAIN" in str(rec24.get("error", "")),
-              f"killed={getattr(proc24,'killed',None)} rec={str(rec24)[:180]}")
+              f"killed={getattr(proc24,'killed',None)} pid_gone={pid_gone24} "
+              f"rec={str(rec24)[:180]}")
+
+        # ==================================================================
+        # rev-11 (ChatGPT re-pin-9 P0 + Claude re-pin-9 BLOCKING): the marker
+        # is no longer the ONLY cross-pass latch. Three layers, each injected:
+        #   P0-22f  marker WRITE fails -> in-process ACCOUNTING_LATCH: a SECOND
+        #           run_pass in the SAME process with a fresh id dispatches
+        #           nothing (Claude's exact required test).
+        #   P0-22g  marker write fails, MIRROR (independent durable path) lands
+        #           -> a FRESH PROCESS refuses at the mirror (ChatGPT's exact
+        #           required test); owner clears it -> the request runs once.
+        #   P0-22g2 the PHYSICAL residual, proven not hidden: counter + record +
+        #           marker + mirror ALL fail -> nothing durable exists -> a
+        #           fresh id CAN re-dispatch. §3.3 rev-11 states exactly this;
+        #           the marker/log carry use_key+argv for owner accounting.
+        #   P0-22h  the THIRD accounting site (state-save failure) has its own
+        #           leg (ChatGPT re-pin-9 non-blocking 4).
+        #   P0-22i  pre-spawn started-save failure skips the dispatch loudly
+        #           (zero side effects, no crash loop) and the pass continues
+        #           (Claude re-pin-9 non-blocking 3).
+        #   P0-22j  publish copy is guarded: an unreadable evidence file leaves
+        #           the record pending and the NEXT pass retries the copy
+        #           (Claude re-pin-9 non-blocking 2).
+        # ==================================================================
+        # ---- P0-22f: in-process latch (marker write fails) ---------------
+        mk22f1, mk22f2 = (Path(tmp) / f"marker22f{i}" for i in (1, 2))
+        argv22f1, argv22f2 = (["touch", str(m)] for m in (mk22f1, mk22f2))
+        state22f = Path(tmp) / "state22f"
+        a22f = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22f), owner_principal=PRINCIPAL)
+        L22f = runner_mod.Ledger(str(state22f))
+        write_plan(clone, [argv22f1, argv22f2])
+        sign_plan_authority(tmp, key)
+        latch0 = runner_mod.ACCOUNTING_LATCH   # snapshot: every leg below
+        def durable22f(path, text):            # restores module state
+            if trip22f["on"] and runner_mod.ACCOUNTING_HALT_PATH in str(path):
+                raise OSError("ENOSPC simulated: halt-marker write failed")
+            return real_durable(path, text)
+        trip22f = {"on": True}
+        # the latch only fires when write_accounting_halt IS reached (record or
+        # counter site) AND the marker write then fails; r22f1 exercises the
+        # counter-failure site (record durable) with the marker tripped.
+        enqueue(clone, [{"id": "r22f1", "argv": argv22f1}])
+        with mock.patch.object(runner_mod, "bump_usage",
+                               side_effect=OSError("ENOSPC: counter")), \
+             mock.patch.object(runner_mod, "durable_write", side_effect=durable22f):
+            exit22f1 = runner_mod.run_pass(a22f, Path(tmp) / "allowed_signers", L22f)
+        latched_f = runner_mod.ACCOUNTING_LATCH
+        with mock.patch.object(runner_mod, "durable_write", side_effect=durable22f):
+            trip22f["on"] = True
+            enqueue(clone, [{"id": "r22f2", "argv": argv22f2}])
+            exit22f2 = runner_mod.run_pass(a22f, Path(tmp) / "allowed_signers", L22f)
+        check("P0-22f halt-marker WRITE failure sets the in-process latch: a SECOND "
+              "pass in the SAME process, fresh request id, dispatches NOTHING "
+              "(no durable record of the first run exists)",
+              exit22f1 == 3 and latched_f is True and mk22f1.exists()
+              and not (state22f / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              and exit22f2 == 3 and not mk22f2.exists()
+              and not (state22f / "records" / "r22f2.json").exists(),
+              f"e1={exit22f1} latch={latched_f} e2={exit22f2}")
+        runner_mod.ACCOUNTING_LATCH = latch0   # fresh-process semantics below
+
+        # ---- P0-22g: correlated failure, MIRROR lands -> fresh process -----
+        # Counter + completion-record + PRIMARY marker writes all fail (one
+        # correlated storage failure); the independent mirror path (different
+        # dir, stands in for a different filesystem) SUCCEEDS. A fresh runner
+        # process — with a fresh request id — must refuse at the mirror.
+        mk22g, mk22g2 = (Path(tmp) / f"marker22g{i}" for i in ("", 2))
+        argv22g = ["touch", str(mk22g)]
+        state22g, mirror22g = (Path(tmp) / d for d in ("state22g", "mirror22g"))
+        a22g = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22g), owner_principal=PRINCIPAL)
+        L22g = runner_mod.Ledger(str(state22g), str(mirror22g))
+        trip22g = {"on": True}
+        def durable22g(path, text):
+            p = str(path)
+            if trip22g["on"] and (("/records/" in p)
+                                  or (runner_mod.ACCOUNTING_HALT_PATH in p
+                                      and str(mirror22g) not in p)):
+                raise OSError("ENOSPC simulated: correlated state-root failure")
+            return real_durable(path, text)
+        write_plan(clone, [argv22g, ["touch", str(mk22g2)]])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22g", "argv": argv22g}])
+        with mock.patch.object(runner_mod, "bump_usage",
+                               side_effect=OSError("ENOSPC: counter")), \
+             mock.patch.object(runner_mod, "durable_write", side_effect=durable22g):
+            exit22g = runner_mod.run_pass(a22g, Path(tmp) / "allowed_signers", L22g)
+        mirror_marker_landed = (mirror22g / runner_mod.ACCOUNTING_HALT_PATH).exists()
+        mrec = mirror_marker_landed and json.loads(
+            (mirror22g / runner_mod.ACCOUNTING_HALT_PATH).read_text())
+        check("P0-22g correlated counter+record+PRIMARY-marker failure: the "
+              "independent MIRROR marker lands (recording use_key/argv of the "
+              "command that RAN) and a FRESH process with a fresh request id "
+              "refuses dispatch at the mirror",
+              exit22g == 3 and mk22g.exists()
+              and not (state22g / "records" / "r22g.json").exists()
+              and not (state22g / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              and mirror_marker_landed
+              and mrec.get("request_id") == "r22g" and mrec.get("argv") == argv22g
+              and isinstance(mrec.get("use_key"), str) and len(mrec["use_key"]) >= 16,
+              f"e={exit22g} mirror={mirror_marker_landed} rec={str(mrec)[:180]}")
+        # fresh PROCESS: no in-process latch there; refuses purely on the
+        # durable mirror marker (fresh id). --daemon exercises the daemon
+        # decision: rc 3 + accounting halt => immediate DAEMON-EXIT, no retry.
+        enqueue(clone, [{"id": "r22g2", "argv": ["touch", str(mk22g2)]}])
+        rp22g = run_broker(tmp, home, "--daemon", "--state-dir", str(state22g),
+                           "--halt-mirror-dir", str(mirror22g))
+        check("P0-22g FRESH runner process refuses ALL dispatch on the mirror "
+              "marker alone (state root has NO marker), daemon exits rc 3, "
+              "nothing executes",
+              rp22g.returncode == 3 and "ACCOUNTING-HALT" in rp22g.stdout
+              and "DAEMON-EXIT" in rp22g.stdout
+              and not (state22g / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              and not mk22g2.exists(),
+              f"rc={rp22g.returncode} out={rp22g.stdout[-240:]}")
+        # owner recovery: clear the mirror marker -> the request runs once.
+        (mirror22g / runner_mod.ACCOUNTING_HALT_PATH).unlink()
+        rp22gc = run_broker(tmp, home, "--state-dir", str(state22g),
+                            "--halt-mirror-dir", str(mirror22g))
+        check("P0-22g owner clears the mirror marker -> daemon resumes and the "
+              "queued fresh-id request executes exactly once",
+              mk22g2.exists() and "EXECUTED r22g2" in rp22gc.stdout
+              and rp22gc.stdout.count("EXECUTED r22g2") == 1,
+              f"ran={mk22g2.exists()} out={rp22gc.stdout[-200:]}")
+        runner_mod.ACCOUNTING_LATCH = latch0
+
+        # ---- P0-22g2: the physical residual, proven (not hidden) ----------
+        # If EVERY durable store fails (counter, record, primary marker AND
+        # mirror), NO mechanism can make a fresh process refuse: nothing
+        # durable records the run. The in-process latch still stops THIS
+        # process; §3.3 rev-11 states the residual and the marker/FAILED-log
+        # carry use_key+argv so the owner can account for what RAN.
+        mk22r = Path(tmp) / "marker22residual"
+        argv22r = ["touch", str(mk22r)]
+        state22r, mirror22r = (Path(tmp) / d for d in ("state22r", "mirror22r"))
+        a22r = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22r), owner_principal=PRINCIPAL)
+        L22r = runner_mod.Ledger(str(state22r), str(mirror22r))
+        trip22r = {"on": True}
+        def durable22r(path, text):
+            p = str(path)
+            if trip22r["on"] and (("/records/" in p)
+                                  or (runner_mod.ACCOUNTING_HALT_PATH in p)):
+                raise OSError("ENOSPC simulated: ALL durable stores failing")
+            return real_durable(path, text)
+        write_plan(clone, [argv22r])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22r", "argv": argv22r}])
+        with mock.patch.object(runner_mod, "bump_usage",
+                               side_effect=OSError("ENOSPC: counter")), \
+             mock.patch.object(runner_mod, "durable_write", side_effect=durable22r):
+            exit22r = runner_mod.run_pass(a22r, Path(tmp) / "allowed_signers", L22r)
+        residual_latched = runner_mod.ACCOUNTING_LATCH
+        # same-process proof: the latch DOES stop the next pass despite zero
+        # durable evidence anywhere.
+        mk22r2 = Path(tmp) / "marker22residual2"
+        write_plan(clone, [argv22r, ["touch", str(mk22r2)]])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22r2", "argv": ["touch", str(mk22r2)]}])
+        exit22r2 = runner_mod.run_pass(a22r, Path(tmp) / "allowed_signers", L22r)
+        runner_mod.ACCOUNTING_LATCH = latch0   # simulate a RESTART (no latch)
+        check("P0-22g2 total-durable-failure residual: with counter+record+"
+              "marker+mirror ALL failing, nothing durable survives — the latch "
+              "still blocks every later pass IN THIS PROCESS (fresh id refused, "
+              "exit 3); across a restart §3.3 rev-11 declares re-dispatch "
+              "possible and the loud log names use_key/argv for owner accounting",
+              exit22r == 3 and mk22r.exists() and residual_latched is True
+              and exit22r2 == 3 and not mk22r2.exists()
+              and not (state22r / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              and not (mirror22r / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              and not (state22r / "records" / "r22r.json").exists(),
+              f"e1={exit22r} latched={residual_latched} e2={exit22r2}")
+
+        # ---- P0-22h: the THIRD accounting site — state-save failure --------
+        mk22h = Path(tmp) / "marker22h"
+        argv22h = ["touch", str(mk22h)]
+        state22h = Path(tmp) / "state22h"
+        a22h = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22h), owner_principal=PRINCIPAL)
+        L22h = runner_mod.Ledger(str(state22h))
+        write_plan(clone, [argv22h])
+        sign_plan_authority(tmp, key)
+        trip22h = {"on": False}
+        def save22h(ledger, rid, status, note=None, req_hash=None):
+            # arm only for the post-record 'executed' save; 'started' passes.
+            if trip22h["on"] and status == "executed":
+                raise OSError("ENOSPC simulated: state save failed")
+            return real_save(ledger, rid, status, note=note, req_hash=req_hash)
+        enqueue(clone, [{"id": "r22h", "argv": argv22h}])
+        with mock.patch.object(runner_mod.Ledger, "save", autospec=True,
+                               side_effect=save22h) as _:
+            trip22h["on"] = True
+            exit22h = runner_mod.run_pass(a22h, Path(tmp) / "allowed_signers", L22h)
+        check("P0-22h state-SAVE failure after a durable record -> same halt: "
+              "exit 3, marker durable, publication withheld, record kept "
+              "(third accounting site covered — ChatGPT re-pin-9 nb 4)",
+              exit22h == 3 and (state22h / runner_mod.ACCOUNTING_HALT_PATH).exists()
+              and (state22h / "records" / "r22h.json").exists()
+              and mk22h.exists()
+              and next((x for x in all_records(clone) if x.get("id") == "r22h"),
+                       None) is None,
+              f"e={exit22h}")
+        runner_mod.ACCOUNTING_LATCH = latch0
+
+        # ---- P0-22i: started-save failure = skip, not crash loop ----------
+        mk22i1, mk22i2 = (Path(tmp) / f"marker22i{i}" for i in (1, 2))
+        argv22i1, argv22i2 = (["touch", str(m)] for m in (mk22i1, mk22i2))
+        state22i = Path(tmp) / "state22i"
+        a22i = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22i), owner_principal=PRINCIPAL)
+        L22i = runner_mod.Ledger(str(state22i))
+        write_plan(clone, [argv22i1, argv22i2])
+        sign_plan_authority(tmp, key)
+        def save22i(ledger, rid, status, note=None, req_hash=None):
+            # PRE-spawn started-save of r22i1 fails (full disk); everything
+            # else on this ledger works.
+            if rid == "r22i1" and status == "started":
+                raise OSError("ENOSPC simulated: started save failed")
+            return real_save(ledger, rid, status, note=note, req_hash=req_hash)
+        enqueue(clone, [{"id": "r22i1", "argv": argv22i1},
+                        {"id": "r22i2", "argv": argv22i2}])
+        import io as _io22i
+        _buf22i = _io22i.StringIO()
+        _real_log22i = runner_mod.log
+        def _cap22i(msg):
+            _buf22i.write(str(msg) + "\n")
+        with mock.patch.object(runner_mod.Ledger, "save", autospec=True,
+                               side_effect=save22i), \
+             mock.patch.object(runner_mod, "log", side_effect=_cap22i):
+            exit22i = runner_mod.run_pass(a22i, Path(tmp) / "allowed_signers", L22i)
+        check("P0-22i pre-spawn started-save failure: NO dispatch for that "
+              "request (child never created, zero side effects), pass CONTINUES "
+              "and executes the next request — no crash loop (Claude nb 3)",
+              exit22i == 0 and "STARTED-SAVE-FAILED r22i1" in _buf22i.getvalue()
+              and not mk22i1.exists()
+              and not (state22i / "state" / "r22i1.json").exists()
+              and mk22i2.exists() and "EXECUTED r22i2" in _buf22i.getvalue(),
+              f"e={exit22i} log={_buf22i.getvalue()[-200:]}")
+
+        # ---- P0-22j: publish copy guarded, retried next pass --------------
+        mk22j = Path(tmp) / "marker22j"
+        argv22j = ["touch", str(mk22j)]
+        state22j = Path(tmp) / "state22j"
+        a22j = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
+                                      state_dir=str(state22j), owner_principal=PRINCIPAL)
+        L22j = runner_mod.Ledger(str(state22j))
+        write_plan(clone, [argv22j])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22j", "argv": argv22j}])
+        real_read_bytes = Path.read_bytes
+        trip22j = {"on": True}
+        def rb22j(self):
+            if trip22j["on"] and str(self).endswith("state22j/records/r22j.json"):
+                raise OSError("EIO simulated: evidence file unreadable")
+            return real_read_bytes(self)
+        _buf22j = _io22i.StringIO()
+        def _cap22j(msg):
+            _buf22j.write(str(msg) + "\n")
+        with mock.patch.object(Path, "read_bytes", new=rb22j), \
+             mock.patch.object(runner_mod, "log", side_effect=_cap22j):
+            exit22j1 = runner_mod.run_pass(a22j, Path(tmp) / "allowed_signers", L22j)
+        trip22j["on"] = False
+        status_after_p1 = json.loads((state22j / "state" / "r22j.json").read_text())\
+                          .get("status")
+        exit22j2 = runner_mod.run_pass(a22j, Path(tmp) / "allowed_signers", L22j)
+        check("P0-22j unreadable evidence file in the publish loop: pass does NOT "
+              "crash, record stays NOT-published with a loud PUBLISH-COPY-FAILED "
+              "line and exit 3 = publication pending, the NEXT pass completes the "
+              "copy and publishes (Claude nb 2)",
+              exit22j1 == 3 and "PUBLISH-COPY-FAILED" in _buf22j.getvalue()
+              and (state22j / "records" / "r22j.json").exists()
+              and status_after_p1 != "published"
+              and exit22j2 == 0
+              and json.loads((state22j / "state" / "r22j.json").read_text())
+                     .get("status") == "published"
+              and (clone / "workflows/m0-evidence/records/r22j.json").exists(),
+              f"e1={exit22j1} e2={exit22j2} "
+              f"status_after_p2={json.loads((state22j / 'state' / 'r22j.json').read_text()).get('status')} "
+              f"clone_file={(clone / 'workflows/m0-evidence/records/r22j.json').exists()} "
+              f"log={_buf22j.getvalue()[-200:]}")
+
+        # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --
+        # The prompt promised, and rev-10 did not deliver: (1) the timeout
+        # command's EXACT canonical_sha256([argv, [], 1]) usage file equals 1;
+        # (2) strip every OTHER counter and every OTHER spawn-succeeded record,
+        # so the fresh-id refusal can only come from THAT file plus THAT
+        # command's record — isolation proven, not inferred from 'any file >= 1'.
+        use17c = state / "usage" / f"{runner_mod.canonical_sha256([argv17e, [], 1])}.json"
+        cnt17c = json.loads(use17c.read_text())["count"] if use17c.exists() else None
+        kept_records = []
+        for f in (state / "records").glob("*.json"):
+            try:
+                recx = json.loads(f.read_text())
+            except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+                kept_records.append(f); continue
+            if recx.get("id") != "r17e" and recx.get("spawn_succeeded") is True:
+                f.unlink()
+        removed_usage = 0
+        for f in (state / "usage").glob("*.json"):
+            if f != use17c:
+                f.unlink(); removed_usage += 1
+        write_plan(clone, [argv17e])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r17e3", "argv": argv17e}])
+        rp17c = run_broker(tmp, home, "--state-dir", str(state))
+        recs17c = all_records(clone)
+        r17e3 = next((x for x in recs17c if x.get("id") == "r17e3"), None)
+        check("P0-17e2c EXACT isolation leg: timeout use file == 1 "
+              "canonically, and with every OTHER usage file + every OTHER "
+              "spawn-succeeded record removed, a fresh-id re-request is still "
+              "BUDGET-EXHAUSTED — refusal proven to come from THAT evidence "
+              "alone (ChatGPT re-pin-9 nb 1)",
+              cnt17c == 1 and removed_usage >= 1
+              and r17e3 is not None
+              and "BUDGET-EXHAUSTED" in r17e3.get("reason", "")
+              and "refused" in (r17e3.get("status", "") or "refused"),
+              f"cnt={cnt17c} removed_usage={removed_usage} "
+              f"r17e3={str(r17e3)[:200]} "
+              f"state={(state / 'state' / 'r17e3.json').read_text() if (state / 'state' / 'r17e3.json').exists() else None}")
 
     print("FAILS:", FAILS or "none", "| SKIPS:", SKIPS or "none")
     # rev-10: skips count against a clean run — council evidence requires every
