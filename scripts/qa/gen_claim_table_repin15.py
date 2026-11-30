@@ -455,14 +455,14 @@ def build():
          "pin; run in the working tree whose committed bytes ARE the pin — "
          "commit followed the run immediately, `git status` empty at the next "
          "turn; NOT hard-coded here)",
-         "``" + RUN_LOG + "`` at " + cp + " -> " + str(p) + " PASS / " +
+         "`" + RUN_LOG + "` at " + cp + " -> " + str(p) + " PASS / " +
          str(f_) + " FAIL / " + str(s_) + " SKIP, exit 0; summary `" +
          summ[0] + "`; header " + RUN_HDR + " pins the run (RUN-ENV python "
          "3.13.5, uid 10000 non-root — the chmod-000 and EACCES legs are "
          "authentic; RUN-MODE states the working-tree-run provenance "
          "honestly; outcome-line re-count asserted in-generator)"],
         ["gates result (re-counted from the committed artifact AT the pin)",
-         "``" + GATES_LOG + "`` at " + cp + " -> `TOTAL: 27 FAILS: 0` (exit "
+         "`" + GATES_LOG + "` at " + cp + " -> `TOTAL: 27 FAILS: 0` (exit "
          "0); gate file byte-unchanged since " + pp + " (row above)"],
         ["reply-archive path convention (protocol §Purpose)",
          PROTOCOL + ":" + anchors(CODE_PIN, PROTOCOL, b"adviser-input/round-07") +
