@@ -291,6 +291,18 @@ def main():
         # it, hence the explicit rmtree before the final print.
         MIRRORROOT = Path("/dev/shm") / f"m0p0-mir-{os.getpid()}"
         MIRRORROOT.mkdir(parents=True, exist_ok=True)
+        # rev-15: the per-pass gate NEVER creates the mirror path (only setup
+        # provisions). The suite's mirrors are the fixture stand-in for
+        # setup-provisioned storage: create them all at suite setup, on the
+        # independent /dev/shm fs. Same-fs NEGATIVE mirrors live under tmp and
+        # are made by their own legs; identity-token legs write their own
+        # sentinels.
+        for _mf in ("mirror-default", "mirror17", "mirror17e", "mirror22",
+                    "mirror22d", "mirror22e", "mirror22f", "mirror22g",
+                    "mirror22h", "mirror22i", "mirror22j",
+                    "mirror22n", "mirror22q", "mirror22r", "mirror22s",
+                    "mirror24"):
+            (MIRRORROOT / _mf).mkdir(parents=True, exist_ok=True)
         counter = Path(tmp) / "counter.txt"
 
         # P0-1: unsigned plan authorizes NOTHING — and (rev-7, Claude re-pin-5
@@ -1919,6 +1931,12 @@ def main():
         state22m = Path(tmp) / "state22m"
         mirror22m = MIRRORROOT / "mirror22m"
         mirror22m.mkdir()
+        # rev-15: pre-provision the sentinel (legacy first-contact bootstrap)
+        # so the per-pass gate passes and this leg exercises the MIRROR MARKER
+        # READ ESTALE path — the trap below fires at Path.exists, and the gate
+        # now fail-closes on its own probe instead.
+        runner_mod.mirror_token_write(
+            mirror22m / runner_mod.MIRROR_SENTINEL_NAME, "")
         mk22m = Path(tmp) / "marker22m"
         argv22m = ["touch", str(mk22m)]
         a22m = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
@@ -2123,16 +2141,26 @@ def main():
         # fs — a lost mount re-exposing its empty underlying directory.
         enqueue(clone, [{"id": "r22q2", "argv": argvq2},
                         {"id": "r22q3", "argv": argvq3}])
+        exposed22q.mkdir(parents=True, exist_ok=True)  # exposed mountpoint
         q2 = run_broker(tmp, home, "--once", "--state-dir", str(state22q),
                         "--halt-mirror-dir", str(exposed22q))
+        # rev-15 (Claude re-pin-13): the gate NEVER creates a missing mirror
+        # path — a fresh process whose configured mirror does not exist halts
+        # rc 4 and provisions no directory.
+        q2b = run_broker(tmp, home, "--once", "--state-dir", str(state22q),
+                         "--halt-mirror-dir", str(Path(tmp) / "mirror-absent22q"))
         check("P0-22q cases (a)+(d): direct --once bypassing systemd with a "
               "SAME-FILESYSTEM mirror in a different directory halts rc 4 "
               "(MIRROR-NOT-INDEPENDENT), zero decision lines, child never "
               "runs — provision-then-compare catches the first-contact write",
               q2.returncode == 4 and q2.cycles == 0
               and "MIRROR-NOT-INDEPENDENT" in q2.stdout
-              and not (Path(tmp) / "marker22q2").exists(),
-              f"q2={q2.returncode}/{q2.cycles} out={q2.stdout[-200:]}")
+              and not (Path(tmp) / "marker22q2").exists()
+              and q2b.returncode == 4 and q2b.cycles == 0
+              and "does not exist" in q2b.stdout
+              and not (Path(tmp) / "mirror-absent22q").exists(),
+              f"q2={q2.returncode}/{q2.cycles} q2b={q2b.returncode} "
+              f"out={q2.stdout[-200:]}")
         # cases (b)+(c): sentinel RESOLVING on the state fs (the state a lost
         # mount leaves when a durable trace survives in the exposed dir) hits
         # the sentinel-stat path directly in a FRESH process — no
@@ -2161,6 +2189,74 @@ def main():
               and (Path(tmp) / "marker22q2").exists()
               and (Path(tmp) / "marker22q3").exists(),
               f"q4={q4.returncode}/{q4.cycles} out={q4.stdout[-200:]}")
+
+        # ---- P0-22r: EXPECTED mirror IDENTITY (rev-15; ChatGPT re-pin-13 P1
+        # + Claude re-pin-13 blocking). st_dev INEQUALITY is not identity: a
+        # substituted filesystem that differs from the state root passes the
+        # rev-14 gate. The runtime must compare the sentinel's recorded token
+        # against the expected identity kept OUTSIDE the mirror, and must
+        # never silently re-provision. Substitution here is a genuine
+        # third filesystem (independently asserted st_dev).
+        import shutil as _sh22r
+        state22s = Path(tmp) / "state22s"
+        real22s = MIRRORROOT / "mirror22s"       # the provisioned volume (/dev/shm)
+        subst22s = Path("/tmp") / "m0subst22s"   # 3rd fs: /tmp (asserted below)
+        tok22s = "A1" * 32
+        tok22s_env = {"M0_MIRROR_IDENTITY": tok22s}
+        argv22s = ["touch", str(Path(tmp) / "marker22s")]
+        write_plan(clone, [argv22s])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22s", "argv": argv22s}])
+        real22s.mkdir(parents=True, exist_ok=True)
+        runner_mod.mirror_token_write(real22s / runner_mod.MIRROR_SENTINEL_NAME,
+                                      tok22s)
+        s1 = run_broker(tmp, home, "--once", "--state-dir", str(state22s),
+                        "--halt-mirror-dir", str(real22s), extra_env=tok22s_env)
+        # lost volume + substitution: provisioned dir removed; a fresh EMPTY
+        # dir on a DIFFERENT fs answers at a different path.
+        _sh22r.rmtree(real22s, ignore_errors=True)
+        subst22s.mkdir(parents=True, exist_ok=True)
+        subst22s.chmod(0o777)
+        _sub_dev = subst22s.stat().st_dev
+        _mir_dev = MIRRORROOT.stat().st_dev
+        s2 = run_broker(tmp, home, "--once", "--state-dir", str(state22s),
+                        "--halt-mirror-dir", str(subst22s), extra_env=tok22s_env)
+        s2v = run_broker(tmp, home, "--verify", "--state-dir", str(state22s),
+                         "--halt-mirror-dir", str(subst22s), extra_env=tok22s_env)
+        runner_mod.mirror_token_write(subst22s / runner_mod.MIRROR_SENTINEL_NAME,
+                                      "B2" * 32)   # foreign sentinel
+        s3 = run_broker(tmp, home, "--once", "--state-dir", str(state22s),
+                        "--halt-mirror-dir", str(subst22s), extra_env=tok22s_env)
+        _sh22r.rmtree(subst22s, ignore_errors=True)
+        real22s.mkdir(parents=True, exist_ok=True)
+        runner_mod.mirror_token_write(real22s / runner_mod.MIRROR_SENTINEL_NAME,
+                                      tok22s)
+        s4 = run_broker(tmp, home, "--once", "--state-dir", str(state22s),
+                        "--halt-mirror-dir", str(real22s), extra_env=tok22s_env)
+        _root_dev = int(os.popen(f"stat -c %d '{state22s}'").read().strip())
+        _sh22r.rmtree(subst22s, ignore_errors=True)
+        check("P0-22r rev-15 expected identity: token-matched mirror dispatches "
+              "(s1); the provisioned volume replaced by an EMPTY dir on a "
+              "different fs (st_dev asserted != state root) halts rc 4 with NO "
+              "re-provisioning on it (s2), --verify fails on the same state "
+              "(s2v); a substituted fs with a FOREIGN-token sentinel halts rc 4 "
+              "(s3); restoring the provisioned mirror lets a fresh pass "
+              "complete rc 0 with the executed request idempotently never "
+              "re-run (s4)",
+              _sub_dev != _root_dev and _sub_dev != _mir_dev
+              and s1.returncode == 0 and s1.cycles == 1
+              and s2.returncode == 4 and s2.cycles == 0
+              and "MIRROR-NOT-INDEPENDENT" in s2.stdout
+              and not (subst22s / runner_mod.MIRROR_SENTINEL_NAME).exists()
+              and s2v.returncode != 0 and "identity" in s2v.stdout
+              and s3.returncode == 4 and s3.cycles == 0
+              and "does NOT" in s3.stdout
+              and s4.returncode == 0 and s4.cycles == 0
+              and (Path(tmp) / "marker22s").exists(),
+              f"sub_dev={_sub_dev} s1={s1.returncode}/{s1.cycles} "
+              f"s2={s2.returncode}/{s2.cycles} s2v={s2v.returncode} "
+              f"s3={s3.returncode}/{s3.cycles} s4={s4.returncode}/{s4.cycles} "
+              f"out2={s2.stdout[-160:]} out2v={s2v.stdout[-160:]}")
 
         # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --
         # The prompt promised, and rev-10 did not deliver: (1) the timeout

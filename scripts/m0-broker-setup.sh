@@ -133,17 +133,34 @@ if [[ $(stat -c %d "$HALT_MIRROR") -eq $(stat -c %d "$STATE_DIR") ]]; then
   echo "Mount a REAL separate volume at $HALT_MIRROR (own partition/LVM volume/disk — NOT /dev/shm or tmpfs on the same host memory) and re-run phase 1."
   exit 1
 fi
-# rev-14 (ChatGPT re-pin-12 new P1): record the mirror's identity NOW, at
-# provisioning, so the runner's PER-PASS gate can re-establish independence
-# after startup — a lost mount re-exposes an empty dir on the state fs; the
-# sentinel vanishes with the volume (tmpfs/partition) or its st_dev reverts to
-# the state root's device, and the gate halts dispatch before any fetch.
-# Created broker-owned, exactly as the runner first-contact-provisions it.
-if ! sudo -u "$BROKER" sh -c "umask 077; printf 'HE-toolstack M0 halt-mirror independence sentinel (rev-14).\n' > '$HALT_MIRROR/.m0-mirror-independent' && sync '$HALT_MIRROR/.m0-mirror-independent'"; then
+# rev-15 (ChatGPT re-pin-13 P1 + Claude blocking): the EXPECTED mirror
+# identity is a random token, recorded at provisioning OUTSIDE the mirror
+# (broker env file) and carried ON the mirror (sentinel content). inequality
+# with the state-root st_dev is not enough — a substituted filesystem that is
+# merely *different* must fail the token comparison. The runtime NEVER
+# re-provisions the identity; only this script does, explicitly, and only when
+# the env file does not already record a token.
+ENV_FILE=/etc/m0-broker.env
+if [[ ! -s "$ENV_FILE" ]]; then
+  TOK=$(openssl rand -hex 32)
+  printf 'M0_MIRROR_IDENTITY=%s\n' "$TOK" > "$ENV_FILE"
+  chmod 0600 "$ENV_FILE"
+  echo "identity: new mirror identity token recorded in $ENV_FILE (rev-15)"
+else
+  echo "identity: existing token kept in $ENV_FILE (re-provisioning a token requires deleting the file — an owner act)"
+fi
+TOK=$(sed -n 's/^M0_MIRROR_IDENTITY=//p' "$ENV_FILE" | head -1)
+[[ -n "$TOK" ]] || { echo "ABORT: $ENV_FILE exists but records no M0_MIRROR_IDENTITY token."; exit 1; }
+# rev-14 (ChatGPT re-pin-12 new P1), rev-15 hardened: the sentinel now CARRIES
+# the identity token. A lost mount re-exposes an empty dir; the sentinel
+# vanishes with the volume and the gate halts (expected token recorded, no
+# sentinel) — never silently re-provisioning into whatever fs answers at the
+# path.
+if ! sudo -u "$BROKER" sh -c "umask 077; printf 'HE-toolstack M0 halt-mirror independence sentinel (rev-15). Identity token: %s\n' '$TOK' > '$HALT_MIRROR/.m0-mirror-independent' && sync '$HALT_MIRROR/.m0-mirror-independent'"; then
   echo "ABORT: cannot provision the independence sentinel in $HALT_MIRROR — mirror not usable by the broker account."
   exit 1
 fi
-echo "sentinel: $HALT_MIRROR/.m0-mirror-independent provisioned (rev-14 per-pass gate anchor)"
+echo "sentinel: $HALT_MIRROR/.m0-mirror-independent provisioned with the expected identity (rev-15 per-pass gate anchor)"
 # systemd unit (the thing that makes 'not a daemon' false).
 cat > /etc/systemd/system/m0-broker.service <<EOF
 [Unit]
@@ -158,6 +175,9 @@ RequiresMountsFor=$HALT_MIRROR
 [Service]
 User=$BROKER
 Group=$BROKER
+# rev-15: the expected mirror identity token (recorded OUTSIDE the mirror)
+# reaches both ExecStartPre (--verify) and the daemon via this env file.
+EnvironmentFile=$ENV_FILE
 # rev-13 (ChatGPT re-pin-11 P1 repair 2 / Claude blocking): systemd cannot even
 # START the daemon with a missing/invalid mirror — --verify runs as
 # ExecStartPre with the SAME state+mirror paths the daemon uses. The runner

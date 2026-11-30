@@ -1,0 +1,19 @@
+# Council reply — CLAUDE (advisor, runner scope), re-pin-13 (rev-14, pin 1a047c17269f8f47cc6ed7bfa2e3b134bfbf3489)
+# Archived verbatim from owner paste, 2026-11-30.
+
+Council position: Claude (advisor, runner scope), rev-14, pin 1a047c17269f8f47cc6ed7bfa2e3b134bfbf3489
+
+Scope. I read scripts/m0-broker-runner.py at this pin in full. I did not fetch scripts/qa/test_broker_p0.py, so I have not verified P0-22q's assertions. I did not read the protocol, the setup script, the committed artifacts, or the generator. I ran nothing.
+
+The per-pass gate. The gate runs at run_pass entry, before fetch, plan verification, or spawn. It does four things in order. It returns rc 4 when the mirror is unset or equal to the state root. It creates and stats the state root. It stats the sentinel and halts if the sentinel's st_dev equals the state root's. If the sentinel is absent, it writes one and then re-stats it, halting if the new file lands on the state filesystem. Every failure path returns rc 4 with no filesystem trust. Against ChatGPT's case of a mirror whose underlying directory is exposed on the state filesystem, the gate closes the hole. Provision-then-recompare also closes the first-contact case where a fresh same-filesystem directory would otherwise pass.
+
+Blocking: the gate doesn't detect a lost mirror that re-exposes its directory on a third filesystem. The gate only checks that the mirror is not on the state root's filesystem. Suppose the mirror volume unmounts and the mount-point directory is exposed on the root filesystem, while the state root sits on a different volume. The sentinel is absent, because it lives on the unmounted volume. The gate then provisions a new sentinel onto the root filesystem, sees a different st_dev, and dispatches. Halt markers now go to a directory the owner never provisioned, and the gate never reports the change. Two details make this worse. durable_write calls path.parent.mkdir(parents=True), so the gate creates a missing mount-point directory on whatever filesystem it lands on. Also, the gate auto-provisions whenever the sentinel is missing, so the owner's explicit provisioning is not required after the first run. The P0-22q cases I can see cover only exposure on the state filesystem, which is the easier case.
+
+Required fix: make the sentinel carry an identity that setup records in the broker config (a random token is enough). The gate should auto-provision only when the config has no recorded token. If the config records a token and the sentinel is missing or does not match, the gate should halt with rc 4, and the owner should re-provision explicitly. The gate should also never create a missing mirror path, so only an existing, owner-provisioned directory can be provisioned. Add a test that provisions the mirror on one filesystem, exposes an empty directory on a second filesystem distinct from the state root, and checks that a fresh process returns rc 4 and provisions nothing.
+
+Non-blocking
+- If stat() on an existing but unreadable sentinel raises OSError, the code treats the sentinel as absent and overwrites it through os.replace. An existing sentinel should halt on stat failure, not be replaced.
+- The gate writes the sentinel with durable_write, which also fsyncs the full ancestor chain, so a provisioning failure is reported only after partial directory creation. That is safe but worth stating.
+- A mount that disappears between the gate and the first accounting write is handled by the existing mirror-annotation path. That residual is already documented.
+
+Vote: ACCEPT-WITH-CHANGES. The per-pass gate closes the same-filesystem exposure case and the fresh-directory ordering hole. It does not close the third-filesystem case, which is the general form of the lost-mount scenario. Once the identity token and no-auto-provision rule are in place, with the test above, I'll move to ACCEPT for runner scope.
