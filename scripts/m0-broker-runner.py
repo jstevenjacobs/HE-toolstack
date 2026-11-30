@@ -90,6 +90,10 @@ STATE_DEFAULT = "/opt/m0-broker/state"
 # written whenever post-spawn accounting fails. While it exists NO pass may
 # dispatch any execution — the restart/daemon retry cannot walk past the halt.
 ACCOUNTING_HALT_PATH = "accounting-halt.json"
+# rev-14 (ChatGPT re-pin-12 P1): durable sentinel inside the halt mirror; the
+# run_pass gate stats it every pass — missing-and-unwritable or same-st_dev-as-
+# state-root (lost mount) refuses dispatch with the accounting halt.
+MIRROR_SENTINEL_NAME = ".m0-mirror-independent"
 EXIT_OK = 0
 EXIT_PENDING = 3     # ordinary publication-pending: retry is safe
 EXIT_ACCOUNTING_HALT = 4   # rev-12: supervisor must NOT auto-restart (systemd
@@ -538,14 +542,83 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     # supervisor (or --once invocation) that lost the config fails closed
     # instead of running unprotected. The provisioned systemd unit additionally
     # runs '--verify --halt-mirror-dir <same path>' as ExecStartPre (setup
-    # script), so systemd cannot even start the daemon with an invalid mirror;
-    # the full st_dev-independence check lives in --verify (cheap config sanity
-    # check here: configured + distinct from the state root).
+    # script), so systemd cannot even start the daemon with an invalid mirror.
+    # rev-14: THIS gate now carries the full independence invariant too (mirror
+    # sentinel st_dev vs the state root, provisioned at first contact), so the
+    # property is enforced per pass; --verify keeps its own pre-mount probe
+    # (mkdir + write + st_dev compare) for the service-start check.
     _mir_cfg = getattr(L, "halt_mirror_dir", "")
     if not _mir_cfg or Path(_mir_cfg) == Path(L.root):
         log("MIRROR-CONFIG-UNPROVISIONED: halt mirror missing or equal to state "
             "root — this pass dispatches NOTHING (rev-13 fail-closed; remedy: "
             "provision a separate-volume mirror and re-run setup --verify)")
+        return EXIT_ACCOUNTING_HALT
+    # rev-14 (ChatGPT re-pin-12 new P1, Claude NB1): independence is a PER-PASS
+    # invariant, not a setup-time condition. The mirror volume can unmount AFTER
+    # startup, re-exposing an empty underlying directory on the state filesystem;
+    # a config-only check (path set, != root) dispatches into that hole, and a
+    # direct --once bypasses systemd ExecStartPre entirely. Enforcement: a
+    # durable sentinel written into the mirror at provisioning. The gate STATS
+    # the sentinel AFTER first-contact provisioning (provision-then-compare, so a
+    # same-fs first pass cannot slip through): st_dev equal to the state root =>
+    # the path resolves on the STATE filesystem (provisioned into an exposed
+    # mountpoint OR lost mount) => halt. A provisioning write that FAILS
+    # (unmounted root-fs mountpoint, EACCES non-root — P0-22n pattern) => halt
+    # fail-closed. --verify's st_dev
+    # comparison still runs at service start (ExecStartPre); this gate makes
+    # independence survive everything AFTER start, direct --once included.
+    _mir = Path(_mir_cfg)
+    _sent = _mir / MIRROR_SENTINEL_NAME
+    try:
+        # a first pass legitimately creates the state root (durable_write
+        # creates parents); do the same, then compare against the real dir.
+        Path(L.root).mkdir(parents=True, exist_ok=True)
+        _root_dev = int(Path(L.root).stat().st_dev)
+    except OSError as exc:
+        # state root cannot be created/unreadable: independence cannot be
+        # proven against it, so the per-pass invariant cannot hold — halt
+        # fail-closed (rc 4 contract, never a traceback / rc 1).
+        log(f"MIRROR-NOT-INDEPENDENT: state root stat failed ({exc}) — "
+            "independence unprovable; refusing dispatch with the accounting "
+            "halt (rev-14 per-pass invariant)")
+        return EXIT_ACCOUNTING_HALT
+    try:
+        _sent_dev = int(_sent.stat().st_dev)
+    except OSError:
+        _sent_dev = None  # sentinel absent (or unreadable) -> provision attempt
+    if _sent_dev is not None and _sent_dev == _root_dev:
+        log("MIRROR-NOT-INDEPENDENT: halt mirror sentinel resolves on the "
+            "SAME filesystem as the state root (lost mount re-exposed the "
+            "underlying directory?) — refusing dispatch with the accounting "
+            "halt (rev-14 per-pass invariant, ChatGPT re-pin-12 P1)")
+        return EXIT_ACCOUNTING_HALT
+    if _sent_dev is None:
+        try:
+            durable_write(_sent, {"note": "HE-toolstack M0 halt-mirror "
+                              "independence sentinel (rev-14). The run_pass gate "
+                              "refuses dispatch when this file resolves on the "
+                              "state root's filesystem (lost mount) or cannot be "
+                              "provisioned (mirror unavailable)."})
+            log(f"MIRROR-SENTINEL-PROVISIONED at {_sent} (first contact)")
+        except OSError as exc:
+            log(f"MIRROR-NOT-INDEPENDENT: sentinel provisioning write failed ({exc}) "
+                "— mirror unavailable/unmounted; refusing dispatch with the "
+                "accounting halt")
+            return EXIT_ACCOUNTING_HALT
+    try:
+        if int(_sent.stat().st_dev) == _root_dev:
+            # provisioned file landed on the state filesystem => the mirror path
+            # is an unmounted/exposed mountpoint on the root fs. Remove nothing;
+            # simply refuse: independence is unproven.
+            log("MIRROR-NOT-INDEPENDENT: halt mirror resolves on the SAME "
+                "filesystem as the state root (freshly provisioned sentinel "
+                "shares the state root's st_dev) — refusing dispatch with the "
+                "accounting halt (rev-14 per-pass invariant, ChatGPT "
+                "re-pin-12 P1)")
+            return EXIT_ACCOUNTING_HALT
+    except OSError as exc:
+        log(f"MIRROR-NOT-INDEPENDENT: sentinel stat failed after provisioning "
+            f"({exc}) — refusing dispatch with the accounting halt")
         return EXIT_ACCOUNTING_HALT
     try:
         git_checked(a.repo, "fetch", "origin", a.branch)

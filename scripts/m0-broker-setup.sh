@@ -133,12 +133,27 @@ if [[ $(stat -c %d "$HALT_MIRROR") -eq $(stat -c %d "$STATE_DIR") ]]; then
   echo "Mount a REAL separate volume at $HALT_MIRROR (own partition/LVM volume/disk — NOT /dev/shm or tmpfs on the same host memory) and re-run phase 1."
   exit 1
 fi
+# rev-14 (ChatGPT re-pin-12 new P1): record the mirror's identity NOW, at
+# provisioning, so the runner's PER-PASS gate can re-establish independence
+# after startup — a lost mount re-exposes an empty dir on the state fs; the
+# sentinel vanishes with the volume (tmpfs/partition) or its st_dev reverts to
+# the state root's device, and the gate halts dispatch before any fetch.
+# Created broker-owned, exactly as the runner first-contact-provisions it.
+if ! sudo -u "$BROKER" sh -c "umask 077; printf 'HE-toolstack M0 halt-mirror independence sentinel (rev-14).\n' > '$HALT_MIRROR/.m0-mirror-independent' && sync '$HALT_MIRROR/.m0-mirror-independent'"; then
+  echo "ABORT: cannot provision the independence sentinel in $HALT_MIRROR — mirror not usable by the broker account."
+  exit 1
+fi
+echo "sentinel: $HALT_MIRROR/.m0-mirror-independent provisioned (rev-14 per-pass gate anchor)"
 # systemd unit (the thing that makes 'not a daemon' false).
 cat > /etc/systemd/system/m0-broker.service <<EOF
 [Unit]
 Description=M0 interview evidence broker (§3.3)
 After=network-online.target docker.service
 Wants=network-online.target
+# rev-14 (ChatGPT re-pin-12 P1, advisory addition per their own note): start
+# only after the mirror volume's mount unit is up — startup aid, NOT a
+# substitute for the runner's per-pass fail-closed gate.
+RequiresMountsFor=$HALT_MIRROR
 
 [Service]
 User=$BROKER

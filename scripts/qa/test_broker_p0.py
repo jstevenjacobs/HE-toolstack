@@ -166,7 +166,8 @@ def make_env(tmp):
         # rev-13: run_pass FAILS CLOSED with no mirror config (rev-13 gate), so
         # the default provisioning fixture mirrors what setup provisions. Legs
         # that test the unconfigured case pass --halt-mirror-dir "" explicitly.
-        "halt_mirror_dir": str(Path(tmp) / "mirror")}))
+        "halt_mirror_dir": str(Path(f"/dev/shm/m0p0-mir-{os.getpid()}")
+                                 / "mirror-default")}))
     return clone, key, home, state
 
 
@@ -282,6 +283,14 @@ def skip(name, why):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         clone, key, home, state = make_env(tmp)
+        # rev-14 (ChatGPT re-pin-12 P1): the run_pass gate VERIFIES
+        # st_dev(mirror) != st_dev(state root) EVERY pass, so mirror
+        # fixtures must live on a fs independent of the tmp state root.
+        # /dev/shm (tmpfs) is the stand-in the suite already uses for the
+        # cross-restart leg (P0-22k). TemporaryDirectory does NOT clean
+        # it, hence the explicit rmtree before the final print.
+        MIRRORROOT = Path("/dev/shm") / f"m0p0-mir-{os.getpid()}"
+        MIRRORROOT.mkdir(parents=True, exist_ok=True)
         counter = Path(tmp) / "counter.txt"
 
         # P0-1: unsigned plan authorizes NOTHING — and (rev-7, Claude re-pin-5
@@ -815,7 +824,7 @@ def main():
             return real_popen(cmd, *a2, **k2)
         a17 = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                      state_dir=str(state), owner_principal=PRINCIPAL)
-        L17 = runner_mod.Ledger(str(state), str(Path(tmp) / "mirror17"))
+        L17 = runner_mod.Ledger(str(state), str(MIRRORROOT / "mirror17"))
         signers17 = Path(tmp) / "allowed_signers"
         with mock.patch.object(runner_mod.subprocess, "Popen", side_effect=trap_popen):
             runner_mod.run_pass(a17, signers17, L17)
@@ -1169,7 +1178,7 @@ def main():
             return real_popen(cmd, *a2, **k2)   # real_popen bound in P0-17c leg
         a17e = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state), owner_principal=PRINCIPAL)
-        L17e = runner_mod.Ledger(str(state), str(Path(tmp) / "mirror17e"))
+        L17e = runner_mod.Ledger(str(state), str(MIRRORROOT / "mirror17e"))
         with mock.patch.object(runner_mod.subprocess, "Popen", side_effect=trap_popen17e):
             runner_mod.run_pass(a17e, Path(tmp) / "allowed_signers", L17e)
         r17e = next((x for x in all_records(clone) if x.get("id") == "r17e"), None)
@@ -1250,7 +1259,7 @@ def main():
         state22 = Path(tmp) / "state22"
         a22 = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                      state_dir=str(state22), owner_principal=PRINCIPAL)
-        L22 = runner_mod.Ledger(str(state22), str(Path(tmp) / "mirror22"))
+        L22 = runner_mod.Ledger(str(state22), str(MIRRORROOT / "mirror22"))
         real_save = runner_mod.Ledger.save
         # Inject the failure at the accounting call itself: run_pass resolves
         # bump_usage as a module global at call time, so patching the module
@@ -1287,7 +1296,7 @@ def main():
         # written (the failed write). The record still proves one execution:
         # a FRESH id with the same argv is BUDGET-EXHAUSTED, not re-executed.
         (state22 / runner_mod.ACCOUNTING_HALT_PATH).unlink()
-        (Path(tmp) / "mirror22" / runner_mod.ACCOUNTING_HALT_PATH).unlink(
+        (MIRRORROOT / "mirror22" / runner_mod.ACCOUNTING_HALT_PATH).unlink(
             missing_ok=True)   # rev-13: the owner clears BOTH durable copies
         mk22c = Path(tmp) / "marker22c"
         argv22c = ["touch", str(mk22c)]   # fresh path, SAME-budget-class: use
@@ -1313,7 +1322,7 @@ def main():
         state22d = Path(tmp) / "state22d"
         a22d = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22d), owner_principal=PRINCIPAL)
-        L22d = runner_mod.Ledger(str(state22d), str(Path(tmp) / "mirror22d"))
+        L22d = runner_mod.Ledger(str(state22d), str(MIRRORROOT / "mirror22d"))
         real_durable = runner_mod.durable_write
         trip22d = {"on": False}
         def durable22d(path, text):
@@ -1361,7 +1370,7 @@ def main():
         enqueue(clone, [{"id": "r22e", "argv": argv22e}])
         a22e = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22e), owner_principal=PRINCIPAL)
-        L22e = runner_mod.Ledger(str(state22e), str(Path(tmp) / "mirror22e"))
+        L22e = runner_mod.Ledger(str(state22e), str(MIRRORROOT / "mirror22e"))
         exit22e = runner_mod.run_pass(a22e, Path(tmp) / "allowed_signers", L22e)
         unf22e = state22e / "refusals" / "r22e.json"
         rec_un22e = json.loads(unf22e.read_text()) if unf22e.exists() else {}
@@ -1429,7 +1438,7 @@ def main():
         state24 = Path(tmp) / "state24"
         a24 = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                      state_dir=str(state24), owner_principal=PRINCIPAL)
-        L24 = runner_mod.Ledger(str(state24), str(Path(tmp) / "mirror24"))
+        L24 = runner_mod.Ledger(str(state24), str(MIRRORROOT / "mirror24"))
         live24 = {}
         class _ExplodeAfterSpawn:
             def __init__(self, real):
@@ -1518,7 +1527,7 @@ def main():
         state22f = Path(tmp) / "state22f"
         a22f = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22f), owner_principal=PRINCIPAL)
-        L22f = runner_mod.Ledger(str(state22f), str(Path(tmp) / "mirror22f"))
+        L22f = runner_mod.Ledger(str(state22f), str(MIRRORROOT / "mirror22f"))
         write_plan(clone, [argv22f1, argv22f2])
         sign_plan_authority(tmp, key)
         latch0 = runner_mod.ACCOUNTING_LATCH   # snapshot: every leg below
@@ -1557,7 +1566,8 @@ def main():
         # process — with a fresh request id — must refuse at the mirror.
         mk22g, mk22g2 = (Path(tmp) / f"marker22g{i}" for i in ("", 2))
         argv22g = ["touch", str(mk22g)]
-        state22g, mirror22g = (Path(tmp) / d for d in ("state22g", "mirror22g"))
+        state22g = Path(tmp) / "state22g"
+        mirror22g = MIRRORROOT / "mirror22g"
         a22g = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22g), owner_principal=PRINCIPAL)
         L22g = runner_mod.Ledger(str(state22g), str(mirror22g))
@@ -1623,7 +1633,8 @@ def main():
         # carry use_key+argv so the owner can account for what RAN.
         mk22r = Path(tmp) / "marker22residual"
         argv22r = ["touch", str(mk22r)]
-        state22r, mirror22r = (Path(tmp) / d for d in ("state22r", "mirror22r"))
+        state22r = Path(tmp) / "state22r"
+        mirror22r = MIRRORROOT / "mirror22r"
         a22r = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22r), owner_principal=PRINCIPAL)
         L22r = runner_mod.Ledger(str(state22r), str(mirror22r))
@@ -1631,7 +1642,11 @@ def main():
         def durable22r(path, text):
             p = str(path)
             if trip22r["on"] and (("/records/" in p)
-                                  or (runner_mod.ACCOUNTING_HALT_PATH in p)):
+                                  or (runner_mod.ACCOUNTING_HALT_PATH in p)) \
+                    and runner_mod.MIRROR_SENTINEL_NAME not in p:
+                # rev-14: the gate's ONE-TIME independence sentinel is NOT an
+                # accounting write; the all-durable-stores-failing leg keeps
+                # proving the accounting residual, not the gate's provisioning.
                 raise OSError("ENOSPC simulated: ALL durable stores failing")
             return real_durable(path, text)
         write_plan(clone, [argv22r])
@@ -1670,7 +1685,7 @@ def main():
         state22h = Path(tmp) / "state22h"
         a22h = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22h), owner_principal=PRINCIPAL)
-        L22h = runner_mod.Ledger(str(state22h), str(Path(tmp) / "mirror22h"))
+        L22h = runner_mod.Ledger(str(state22h), str(MIRRORROOT / "mirror22h"))
         write_plan(clone, [argv22h])
         sign_plan_authority(tmp, key)
         trip22h = {"on": False}
@@ -1701,7 +1716,7 @@ def main():
         state22i = Path(tmp) / "state22i"
         a22i = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22i), owner_principal=PRINCIPAL)
-        L22i = runner_mod.Ledger(str(state22i), str(Path(tmp) / "mirror22i"))
+        L22i = runner_mod.Ledger(str(state22i), str(MIRRORROOT / "mirror22i"))
         write_plan(clone, [argv22i1, argv22i2])
         sign_plan_authority(tmp, key)
         def save22i(ledger, rid, status, note=None, req_hash=None):
@@ -1736,7 +1751,7 @@ def main():
         state22j = Path(tmp) / "state22j"
         a22j = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22j), owner_principal=PRINCIPAL)
-        L22j = runner_mod.Ledger(str(state22j), str(Path(tmp) / "mirror22j"))
+        L22j = runner_mod.Ledger(str(state22j), str(MIRRORROOT / "mirror22j"))
         write_plan(clone, [argv22j])
         sign_plan_authority(tmp, key)
         enqueue(clone, [{"id": "r22j", "argv": argv22j}])
@@ -1860,7 +1875,14 @@ def main():
                   "--verify --state-dir $STATE_DIR --halt-mirror-dir $HALT_MIRROR" \
                   in unit22k
               and "stat -c %d" in unit22k and "SAME filesystem" in unit22k
-              and '--halt-mirror-dir "$UNIT_MIRROR"' in unit22k,
+              and '--halt-mirror-dir "$UNIT_MIRROR"' in unit22k
+              # rev-14 (ChatGPT re-pin-12 ask + Claude NB1): setup must
+              # PROVISION the per-pass gate sentinel (so a running service
+              # never dispatches into an unverified mirror) and the unit gains
+              # the mount-dependency belt — deliberately NOT a substitute for
+              # the runner's own per-pass st_dev gate (P0-22q).
+              and "RequiresMountsFor=$HALT_MIRROR" in unit22k
+              and ".m0-mirror-independent" in unit22k,
               f"e1={exit22k1} mo={mirror_only_stop} e2={exit22k2} "
               f"fresh={fresh22k.returncode}/{fresh22k.cycles} r2={mk22k2.exists()} "
               f"cleared={fresh22k2.returncode}/{fresh22k2.cycles}")
@@ -1894,7 +1916,8 @@ def main():
         # ---- P0-22m: mirror unreadable => fail CLOSED (Claude re-pin-10 nb) --
         # Path.exists() itself raises OSError on a stale/unmounted mount. An
         # unreadable mirror is treated as a halt (stop), never as 'no marker'.
-        state22m, mirror22m = (Path(tmp) / d for d in ("state22m", "mirror22m"))
+        state22m = Path(tmp) / "state22m"
+        mirror22m = MIRRORROOT / "mirror22m"
         mirror22m.mkdir()
         mk22m = Path(tmp) / "marker22m"
         argv22m = ["touch", str(mk22m)]
@@ -1941,7 +1964,7 @@ def main():
                              "--halt-mirror-dir", str(state22n))
         marker_after_gate = (Path(tmp) / "marker22n").exists()  # capture BEFORE the restore run
         gate_n3 = run_broker(tmp, home, "--once", "--state-dir", str(state22n),
-                             "--halt-mirror-dir", str(Path(tmp) / "mirror22n"))
+                             "--halt-mirror-dir", str(MIRRORROOT / "mirror22n"))
         check("P0-22n rev-13 start-time gate: a fresh process with the mirror "
               "UNCONFIGURED or EQUAL to the state root refuses the pass rc 4 "
               "(MIRROR-CONFIG-UNPROVISIONED, zero decision lines, child never "
@@ -1965,7 +1988,8 @@ def main():
         # line, and dispatches nothing.
         mk22o = Path(tmp) / "marker22o"
         argv22o = ["touch", str(mk22o)]
-        state22o, mirror22o = (Path(tmp) / d for d in ("state22o", "mirror22o"))
+        state22o = Path(tmp) / "state22o"
+        mirror22o = MIRRORROOT / "mirror22o"
         mirror22o.mkdir()
         mk22o_pre = state22o / runner_mod.ACCOUNTING_HALT_PATH
         mk22o_pre.parent.mkdir(parents=True, exist_ok=True)
@@ -2010,7 +2034,8 @@ def main():
         # later state-root loss loses everything). The mirror failure must
         # therefore be VISIBLE: the primary marker is re-written with
         # mirror_write_failed=true + the error, log line stays loud.
-        state22p, mirror22p = (Path(tmp) / d for d in ("state22p", "mirror22p"))
+        state22p = Path(tmp) / "state22p"
+        mirror22p = MIRRORROOT / "mirror22p"
         mirror22p.mkdir()
         L22p = runner_mod.Ledger(str(state22p), str(mirror22p))
         def dw22p(path, obj):
@@ -2061,6 +2086,82 @@ def main():
               f"fresh={fresh22p.returncode}/{fresh22p.cycles} "
               f"log={_buf22p.getvalue()[-160:]}")
 
+        # ---- P0-22q: PER-PASS mirror independence (rev-14, ChatGPT
+        # re-pin-12 new P1). Every run below is a FRESH PROCESS via
+        # run_broker --once: direct invocation, systemd ExecStartPre never
+        # ran (case (d)). No mount namespace exists here, so the lost-mount
+        # sequence is proven at BOTH landing positions the runner can
+        # observe on the configured path — an EMPTY same-fs directory
+        # (sentinel absent: the provisioning write SUCCEEDS and the
+        # post-provision st_dev compare must still halt, Claude NB1; that is
+        # also case (a): same fs, different directory, config check passes)
+        # and a same-fs STALE SENTINEL (sentinel present, stat catches it
+        # before any trust — cases (b)+(c)). The unreadable-mirror landing
+        # is P0-22m. Fresh-process-per-case covers (c).
+        state22q = Path(tmp) / "state22q"
+        good22q = MIRRORROOT / "mirror22q"
+        exposed22q = Path(tmp) / "mirror-exposed22q"   # SAME fs as state22q
+        stale22q = Path(tmp) / "mirror-stale22q"       # same fs, seeded sentinel
+        argvq1 = ["touch", str(Path(tmp) / "marker22q1")]
+        argvq2 = ["touch", str(Path(tmp) / "marker22q2")]
+        argvq3 = ["touch", str(Path(tmp) / "marker22q3")]
+        write_plan(clone, [argvq1, argvq2, argvq3])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22q1", "argv": argvq1}])
+        q1 = run_broker(tmp, home, "--once", "--state-dir", str(state22q),
+                        "--halt-mirror-dir", str(good22q))
+        check("P0-22q rev-14 control: a fresh process provisions the "
+              "independence sentinel ON THE INDEPENDENT filesystem and "
+              "dispatches normally — the per-pass gate is not a permanent "
+              "stop and provisioning persists across processes",
+              q1.returncode == 0 and q1.cycles == 1
+              and (good22q / runner_mod.MIRROR_SENTINEL_NAME).exists()
+              and (Path(tmp) / "marker22q1").exists(),
+              f"q1={q1.returncode}/{q1.cycles} out={q1.stdout[-160:]}")
+        # case (a) + (d): direct --once (no ExecStartPre ran) with a mirror
+        # path the CONFIG check accepts (set, != root) that sits on the state
+        # fs — a lost mount re-exposing its empty underlying directory.
+        enqueue(clone, [{"id": "r22q2", "argv": argvq2},
+                        {"id": "r22q3", "argv": argvq3}])
+        q2 = run_broker(tmp, home, "--once", "--state-dir", str(state22q),
+                        "--halt-mirror-dir", str(exposed22q))
+        check("P0-22q cases (a)+(d): direct --once bypassing systemd with a "
+              "SAME-FILESYSTEM mirror in a different directory halts rc 4 "
+              "(MIRROR-NOT-INDEPENDENT), zero decision lines, child never "
+              "runs — provision-then-compare catches the first-contact write",
+              q2.returncode == 4 and q2.cycles == 0
+              and "MIRROR-NOT-INDEPENDENT" in q2.stdout
+              and not (Path(tmp) / "marker22q2").exists(),
+              f"q2={q2.returncode}/{q2.cycles} out={q2.stdout[-200:]}")
+        # cases (b)+(c): sentinel RESOLVING on the state fs (the state a lost
+        # mount leaves when a durable trace survives in the exposed dir) hits
+        # the sentinel-stat path directly in a FRESH process — no
+        # provisioning trust before the compare.
+        stale22q.mkdir(parents=True, exist_ok=True)
+        (stale22q / runner_mod.MIRROR_SENTINEL_NAME).write_text("stale\n")
+        q3 = run_broker(tmp, home, "--once", "--state-dir", str(state22q),
+                        "--halt-mirror-dir", str(stale22q))
+        check("P0-22q cases (b)+(c): a fresh process whose mirror sentinel "
+              "resolves on the STATE filesystem (lost mount / stale "
+              "sentinel) halts rc 4 on the sentinel stat itself — MIRROR-NOT-"
+              "INDEPENDENT, zero dispatch",
+              q3.returncode == 4 and q3.cycles == 0
+              and "MIRROR-NOT-INDEPENDENT" in q3.stdout
+              and not (Path(tmp) / "marker22q3").exists(),
+              f"q3={q3.returncode}/{q3.cycles} out={q3.stdout[-200:]}")
+        # config-conditional, not sticky: the SAME pending queue dispatches
+        # once each the moment the independent mirror is back (P0-22n shape).
+        q4 = run_broker(tmp, home, "--once", "--state-dir", str(state22q),
+                        "--halt-mirror-dir", str(good22q))
+        check("P0-22q restore: with the independent mirror configured again "
+              "the SAME pending queue (r22q2, r22q3) dispatches exactly once "
+              "each — the per-pass halt is a fail-closed gate, not a "
+              "permanent stop",
+              q4.returncode == 0 and q4.cycles == 2
+              and (Path(tmp) / "marker22q2").exists()
+              and (Path(tmp) / "marker22q3").exists(),
+              f"q4={q4.returncode}/{q4.cycles} out={q4.stdout[-200:]}")
+
         # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --
         # The prompt promised, and rev-10 did not deliver: (1) the timeout
         # command's EXACT canonical_sha256([argv, [], 1]) usage file equals 1;
@@ -2102,6 +2203,7 @@ def main():
               f"r17e3={str(r17e3)[:200]} "
               f"state={(state / 'state' / 'r17e3.json').read_text() if (state / 'state' / 'r17e3.json').exists() else None}")
 
+    shutil.rmtree(MIRRORROOT, ignore_errors=True)
     print("FAILS:", FAILS or "none", "| SKIPS:", SKIPS or "none")
     # rev-10: skips count against a clean run — council evidence requires every
     # scenario EXECUTED (ChatGPT re-pin-8 P1: SKIP must not masquerade as PASS).
