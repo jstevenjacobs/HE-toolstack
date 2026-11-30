@@ -21,9 +21,9 @@ Round: Round-07 (M0 interview protocol), fifteenth repair cycle. Targets: ChatGP
   - ChatGPT: https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/1efe1d988ced99b68f58ff38f5c91e0c8c59e36f/workflows/adviser-input/round-07/reply-chatgpt-protocol-repin13.md
   - Grok: https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/1efe1d988ced99b68f58ff38f5c91e0c8c59e36f/workflows/adviser-input/round-07/reply-grok-protocol-repin13.md
   - Claude: https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/1efe1d988ced99b68f58ff38f5c91e0c8c59e36f/workflows/adviser-input/round-07/reply-claude-protocol-repin13.md
-- Claim table, verbatim (the mechanical generator's literal stdout AT this pin; committed in post-pin plumbing commit `4df7f2a24ff0`, relocated to the convention path in `c2dcd2c5eea1`): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/c2dcd2c5eea17eb548c161635d7ea76fe287f829/workflows/adviser-prompts/round-07/claim-table-repin15.md
-- Claim-table generator (rev-15 cycle; committed in the same plumbing commit — a pin-reading generator cannot predate its own pin): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/c2dcd2c5eea17eb548c161635d7ea76fe287f829/scripts/qa/gen_claim_table_repin15.py
-- Ledger (row `DP-R7-rev15` + this cycle's `DP-R7-repin14`): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/c2dcd2c5eea17eb548c161635d7ea76fe287f829/workflows/ledger.md
+- Claim table, verbatim (the mechanical generator's literal stdout AT this pin; committed in post-pin plumbing commit `4df7f2a24ff0`, relocated to the convention path in `c2dcd2c5eea1`, re-counted in `ef39e0232d35` (backtick-fence fix — see honesty note)): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/ef39e0232d355de78d0629f6097d17b8f6a4ab44/workflows/adviser-prompts/round-07/claim-table-repin15.md
+- Claim-table generator (rev-15 cycle; committed in the same plumbing commit — a pin-reading generator cannot predate its own pin): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/ef39e0232d355de78d0629f6097d17b8f6a4ab44/scripts/qa/gen_claim_table_repin15.py
+- Ledger (row `DP-R7-rev15` + this cycle's `DP-R7-repin14`): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/ef39e0232d355de78d0629f6097d17b8f6a4ab44/workflows/ledger.md
 
 ## What rev-15 changed (mapped to your re-pin-13 inputs)
 
