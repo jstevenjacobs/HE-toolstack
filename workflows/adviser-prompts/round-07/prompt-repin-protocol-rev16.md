@@ -21,9 +21,9 @@ Round: Round-07 (M0 interview protocol), sixteenth repair cycle. Targets: ChatGP
   - ChatGPT: https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/01f00bc250a89f8e9487c6a62429add8ba804fe0/workflows/adviser-input/round-07/reply-chatgpt-protocol-repin14.md
   - Grok: https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/01f00bc250a89f8e9487c6a62429add8ba804fe0/workflows/adviser-input/round-07/reply-grok-protocol-repin14.md
   - Claude: https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/01f00bc250a89f8e9487c6a62429add8ba804fe0/workflows/adviser-input/round-07/reply-claude-protocol-repin14.md
-- Claim table, verbatim (the mechanical generator's literal stdout AT this pin; committed in the post-pin plumbing commit disclosed in the table header — a pin-reading generator cannot predate its own pin, re-pin-10 precedent): URL in the final dispatch block below.
-- Claim-table generator (rev-16 cycle; same plumbing commit): URL in the final dispatch block below.
-- Ledger (row `DP-R7-rev16` + this cycle's `DP-R7-repin15`): URL in the final dispatch block below.
+- Claim table, verbatim (the mechanical generator's literal stdout AT this pin; committed in the post-pin plumbing commit `595bce56` — a pin-reading generator cannot predate its own pin, re-pin-10 precedent): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/595bce5655ab8eaceb2d19c9c2c2371d79f043fe/workflows/adviser-prompts/round-07/claim-table-repin16.md
+- Claim-table generator (rev-16 cycle; same plumbing commit): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/595bce5655ab8eaceb2d19c9c2c2371d79f043fe/scripts/qa/gen_claim_table_repin16.py
+- Ledger (row `DP-R7-rev16` INSIDE the code pin + this cycle's `DP-R7-repin15` dispatch row): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/bd024dbc6c36354e80a5679496c3d7dc135570b9/workflows/ledger.md
 
 ## What rev-16 changed (mapped to your re-pin-14 inputs)
 
