@@ -112,8 +112,16 @@ def mirror_identity_load(a=None):
     records no token) — callers halt fail-closed. token == "" with error
     None = identity not provisioned (file absent; explicit env token still
     honored as a recorded identity)."""
-    path = Path(getattr(a, "identity_file", IDENTITY_FILE_DEFAULT)
-                if a is not None else IDENTITY_FILE_DEFAULT)
+    # rev-17 (ChatGPT re-pin-15 P1-2): production ALWAYS uses the fixed
+    # configured path. The alternate-path override exists ONLY behind the
+    # explicit hidden dev/test opt-in (--dev-allow-unprovisioned-identity,
+    # never in the unit and never in production invocation); without it a
+    # caller-selected identity file is not a production-selectable source.
+    path = Path(IDENTITY_FILE_DEFAULT)
+    if a is not None and getattr(a, "dev_allow_unprovisioned_identity", False):
+        path = Path(getattr(a, "dev_identity_file", "")
+                    or os.environ.get("M0_RUNNER_DEV_IDENTITY_FILE", "")
+                    or IDENTITY_FILE_DEFAULT)
     try:
         _exists = path.is_file()
     except OSError as exc:
@@ -1344,9 +1352,11 @@ def main() -> None:
     # an environment variable. Production selection of it is logged LOUD.
     ap.add_argument("--dev-allow-unprovisioned-identity",
                     action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--identity-file", default=IDENTITY_FILE_DEFAULT,
-                    help="expected mirror identity file (default: the "
-                         "EnvironmentFile the unit loads)")
+    # rev-17 (ChatGPT re-pin-15 P1-2): the old PUBLIC --identity-file made
+    # the production identity source caller-selectable — exactly the
+    # substitution the fixed path exists to prevent. The override is now
+    # hidden and honored ONLY with --dev-allow-unprovisioned-identity.
+    ap.add_argument("--dev-identity-file", default="", help=argparse.SUPPRESS)
     a = ap.parse_args()
     allowed_signers = Path(a.allowed_signers)
     L = Ledger(a.state_dir, a.halt_mirror_dir)

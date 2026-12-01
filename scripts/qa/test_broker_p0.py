@@ -2279,11 +2279,19 @@ def main():
         # sentinel is created, nothing fetches, nothing dispatches. And an
         # invalid-UTF-8 sentinel is a NAMED rc-4 halt, never an uncaught
         # UnicodeDecodeError crash (Restart=on-failure would loop the unit).
+        # rev-17 (ChatGPT re-pin-15 P2, claim-hygiene): ALL SIX legs are
+        # flagless production-mode subprocesses (no_dev=True). u1-u3 carry NO
+        # identity at all (M0_MIRROR_IDENTITY stripped); u4-u6 carry the
+        # expected identity via the honored env fallback and exercise the
+        # token-compare / decode paths.
         assert not Path(runner_mod.IDENTITY_FILE_DEFAULT).exists(), (
             "P0-22u needs the default identity file ABSENT (paper/container "
             "environment) - refusing to run against a provisioned host")
+        # HOME must stay the fixture home (make_env's .m0-broker.json points
+        # at the clone) — run_broker does env.update(extra_env), so a dict
+        # copy of os.environ would clobber it.
         _no_tok_env = {k: v for k, v in os.environ.items()
-                         if k != "M0_MIRROR_IDENTITY"}
+                         if k not in ("M0_MIRROR_IDENTITY", "HOME")}
         prod22u = Path(tmp) / "state22u"
         t22u_a = MIRRORROOT / "p22u-a"      # substituted, EMPTY third fs
         t22u_b = MIRRORROOT / "p22u-b"      # substituted, FOREIGN sentinel
@@ -2326,7 +2334,7 @@ def main():
               f"u3={u3.returncode} out={u3.stdout[-200:]}")
 
         u4 = run_broker(tmp, home, "--once", "--state-dir", str(prod22u),
-                        "--halt-mirror-dir", str(t22u_b),
+                        "--halt-mirror-dir", str(t22u_b), no_dev=True,
                         extra_env={"M0_MIRROR_IDENTITY": "A1" * 32})
         check("P0-22u rev-16 control: the SAME foreign sentinel WITH an "
               "expected identity still halts rc 4 on the rev-15 token "
@@ -2339,7 +2347,7 @@ def main():
         (t22u_b / runner_mod.MIRROR_SENTINEL_NAME).write_bytes(
             b"\xff\xfe not valid utf-8")
         u5 = run_broker(tmp, home, "--once", "--state-dir", str(prod22u),
-                        "--halt-mirror-dir", str(t22u_b),
+                        "--halt-mirror-dir", str(t22u_b), no_dev=True,
                         extra_env={"M0_MIRROR_IDENTITY": "A1" * 32})
         check("P0-22u rev-16 malformed sentinel: invalid UTF-8 raises no "
               "UnicodeDecodeError crash - named rc-4 halt (uncaught it "
@@ -2350,7 +2358,7 @@ def main():
               f"u5={u5.returncode}/{u5.cycles} err={u5.stderr[-200:]}")
 
         u6 = run_broker(tmp, home, "--verify", "--state-dir", str(prod22u),
-                        "--halt-mirror-dir", str(t22u_b),
+                        "--halt-mirror-dir", str(t22u_b), no_dev=True,
                         extra_env={"M0_MIRROR_IDENTITY": "A1" * 32})
         check("P0-22u rev-16 malformed sentinel + --verify: fails cleanly "
               "(VERIFY FAIL names the identity problem), no crash",
@@ -2363,6 +2371,152 @@ def main():
         import shutil as _sh22u
         _sh22u.rmtree(t22u_a, ignore_errors=True)
         _sh22u.rmtree(t22u_b, ignore_errors=True)
+
+        # ---- P0-22v: IDENTITY-FILE LOADING with a CLEAN ENVIRONMENT (rev-17;
+        # ChatGPT re-pin-15 P1-2 required tests). P0-22u proves the production
+        # fixed path REFUSES without an identity; these legs prove the loader
+        # actually READS the provisioned identity file (dispatch happens with
+        # M0_MIRROR_IDENTITY stripped — identity came from the FILE), that a
+        # file with no token halts fail-closed, and that the path override is
+        # honored ONLY with the explicit hidden dev opt-in — a flagless
+        # production invocation IGNORES a caller-supplied identity file and the
+        # dev env var entirely. The alternate-path leg uses the hidden dev
+        # override (non-root CI cannot provision /etc/m0-broker.env itself;
+        # same read/parse/compare code, only the path differs — disclosed).
+        state22v = Path(tmp) / "state22v"
+        mirror22v = MIRRORROOT / "mirror22v"
+        tok22v = "C3" * 32
+        mirror22v.mkdir(parents=True, exist_ok=True)
+        runner_mod.mirror_token_write(mirror22v / runner_mod.MIRROR_SENTINEL_NAME,
+                                      tok22v)
+        fp22v = Path(tmp) / "envfile22v"
+        fp22v.write_text(f"M0_MIRROR_IDENTITY={tok22v}\n", encoding="utf-8")
+        fp22v_x = Path(tmp) / "envfile22v-foreign"
+        fp22v_x.write_text(f"M0_MIRROR_IDENTITY={'D9' * 32}\n", encoding="utf-8")
+        argv22v = ["touch", str(Path(tmp) / "marker22v")]
+        write_plan(clone, [argv22v])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22v", "argv": argv22v}])
+        _clean_filen_env = {k: v for k, v in os.environ.items()
+                            if k not in ("M0_MIRROR_IDENTITY", "HOME")}
+        _env_fileonly = dict(_clean_filen_env,
+                             M0_RUNNER_DEV_IDENTITY_FILE=str(fp22v))
+        v1 = run_broker(tmp, home, "--once", "--state-dir", str(state22v),
+                        "--halt-mirror-dir", str(mirror22v),
+                        extra_env=_env_fileonly)
+        check("P0-22v rev-17 positive identity-FILE --once: clean env (no "
+              "M0_MIRROR_IDENTITY) + provisioned identity FILE => dispatch "
+              "rc 0 (identity came from the file read, not the environment)",
+              v1.returncode == 0 and v1.cycles == 1
+              and (Path(tmp) / "marker22v").exists(),
+              f"v1={v1.returncode}/{v1.cycles} out={v1.stdout[-200:]}")
+        v2 = run_broker(tmp, home, "--verify", "--state-dir", str(state22v),
+                        "--halt-mirror-dir", str(mirror22v),
+                        extra_env=_env_fileonly)
+        check("P0-22v rev-17 positive identity-FILE --verify: clean env + "
+              "token-matched file+sentinel => VERIFY passes (rc 0, no "
+              "VERIFY FAIL line)",
+              v2.returncode == 0 and "VERIFY FAIL" not in v2.stdout,
+              f"v2={v2.returncode} out={v2.stdout[-200:]}")
+        fp22v_empty = Path(tmp) / "envfile22v-empty"
+        fp22v_empty.write_text("OTHER=1\n", encoding="utf-8")
+        v3 = run_broker(tmp, home, "--once", "--state-dir", str(state22v),
+                        "--halt-mirror-dir", str(mirror22v),
+                        extra_env=dict(_clean_filen_env,
+                                       M0_RUNNER_DEV_IDENTITY_FILE=str(fp22v_empty)))
+        check("P0-22v rev-17 unprovable file: identity file EXISTS but "
+              "records no token => rc 4 MIRROR-IDENTITY-UNPROVABLE, zero "
+              "dispatch (fail-closed, never falls through)",
+              v3.returncode == 4 and v3.cycles == 0
+              and "MIRROR-IDENTITY-UNPROVABLE" in v3.stdout,
+              f"v3={v3.returncode}/{v3.cycles} out={v3.stdout[-200:]}")
+        v4 = run_broker(tmp, home, "--once", "--state-dir", str(state22v),
+                        "--halt-mirror-dir", str(mirror22v), no_dev=True,
+                        extra_env=dict(_clean_filen_env,
+                                       M0_RUNNER_DEV_IDENTITY_FILE=str(fp22v_x)))
+        check("P0-22v rev-17 override NOT production-selectable: flagless "
+              "invocation with a caller-supplied identity file + dev env var "
+              "and NO production identity => halts rc 4 UNPROVISIONED; the "
+              "foreign file is never consulted (rev-16 read it via the public "
+              "--identity-file seam)",
+              v4.returncode == 4 and v4.cycles == 0
+              and "MIRROR-IDENTITY-UNPROV" in v4.stdout,
+              f"v4={v4.returncode}/{v4.cycles} out={v4.stdout[-200:]}")
+        v5 = run_broker(tmp, home, "--dev-identity-file", str(fp22v_x),
+                        "--once", "--state-dir", str(state22v),
+                        "--halt-mirror-dir", str(mirror22v), no_dev=True,
+                        extra_env=dict(_clean_filen_env,
+                                       M0_MIRROR_IDENTITY=tok22v))
+        check("P0-22v rev-17 flagless IGNORES --dev-identity-file: with the "
+              "dev opt-in ABSENT the foreign file is inert (an obeyed "
+              "override would halt rc 4 on the token mismatch); identity "
+              "resolves from the honored env fallback and the pass completes "
+              "rc 0 (r22v already executed -> zero new dispatches)",
+              v5.returncode == 0 and v5.cycles == 0
+              and "does NOT" not in v5.stdout,
+              f"v5={v5.returncode}/{v5.cycles} out={v5.stdout[-200:]}")
+        _sh22u.rmtree(mirror22v, ignore_errors=True)
+
+        # ---- P0-22w: setup.sh permission-normalization ACTUALLY RUNS (rev-17;
+        # ChatGPT re-pin-15 P1-1 required regression). The rev-16 setup script
+        # applied chown/chmod ONLY in the create branch, so a rev-15-era
+        # install (root 0600, group-unreadable) kept the old mode and the
+        # broker could not read the identity file — ExecStartPre --verify
+        # would fail the upgrade. The rev-17 script normalizes the mode
+        # UNCONDITIONALLY after create-or-preserve. This leg EXTRACTS the real
+        # block from scripts/m0-broker-setup.sh and EXECUTES it against a
+        # rev-15-style file (non-root: BROKER is set to the current user so
+        # chown to self:self is legal; the mode assertions are the point).
+        _setup_txt = (ROOT / "scripts" / "m0-broker-setup.sh").read_text()
+        # plain string search (no regex): block = create-or-preserve branch
+        # through the ABORT guard, exactly as committed.
+        _st22w = _setup_txt.index('if [[ ! -s "$ENV_FILE" ]]; then')
+        _en22w = _setup_txt.index('exit 1; }', _st22w) + len('exit 1; }')
+        _body22w = _setup_txt[_st22w:_en22w]
+        check("P0-22w rev-17 setup identity block extractable for execution "
+              "test (chown + chmod present in the extracted block)",
+              'chown' in _body22w and 'chmod 0640' in _body22w,
+              f"block={_body22w[:120]}")
+        # POSITIONAL structural proof: the chmod AND chown must appear AFTER
+        # the create/else branch closes (\nfi\n), not inside it — i.e. they
+        # run on the existing-file path too.
+        _fi22w = _body22w.rindex("\nfi\n")
+        _tail22w = _body22w[_fi22w:]
+        _runs22w = _tail22w.count("chmod 0640")
+        _chown22w = _tail22w.count('chown root:"$BROKER" "$ENV_FILE"')
+        ef22w = Path(tmp) / "envfile22w"
+        ef22w.write_text("M0_MIRROR_IDENTITY=" + "E5" * 32 + "\n",
+                         encoding="utf-8")
+        ef22w.chmod(0o600)   # the rev-15-era install state
+        # NON-ROOT CI cannot chown root: — that ONE token is swapped to a
+        # legal self:self (owner-group chown by the owner succeeds and the
+        # command still RUNS); chmod/mode regression + create-or-preserve
+        # logic execute unmodified, verbatim from the real script.
+        script22w = Path(tmp) / "setup-identity-block.sh"
+        script22w.write_text(
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            f"BROKER=$(id -un)\nENV_FILE='{ef22w}'\n"
+            + _body22w.replace('chown root:"$BROKER"', "chown \"$BROKER\""),
+              encoding="utf-8")
+        w1 = subprocess.run(["bash", str(script22w)], capture_output=True,
+                            text=True, timeout=60)
+        _mode_after = (ef22w.stat().st_mode & 0o777)
+        w2 = subprocess.run(["bash", str(script22w)], capture_output=True,
+                            text=True, timeout=60)   # idempotent re-run
+        check("P0-22w rev-17 existing rev-15-style identity file (0600) is "
+              "NORMALIZED by running the extracted real setup block: exit 0, "
+              "token preserved, mode 0640 after BOTH runs (unconditional "
+              f"chmod x{_runs22w} + chown x{_chown22w} in the block, not "
+              "create-branch-only), still never world-readable",
+              _runs22w >= 1 and _chown22w >= 1
+              and w1.returncode == 0 and w2.returncode == 0
+              and _mode_after == 0o640
+              and ("M0_MIRROR_IDENTITY=" + "E5" * 32) in ef22w.read_text()
+              and "existing token kept" in w1.stdout
+              and "ABORT" not in w1.stdout,
+              f"w1={w1.returncode} w2={w2.returncode} "
+              f"mode=0o{_mode_after:o} out={w1.stdout[-200:]} err={w1.stderr[-160:]}")
+
 
 
         # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --

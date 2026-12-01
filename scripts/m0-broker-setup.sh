@@ -155,6 +155,14 @@ if [[ ! -s "$ENV_FILE" ]]; then
 else
   echo "identity: existing token kept in $ENV_FILE (re-provisioning a token requires deleting the file — an owner act)"
 fi
+# rev-17 (ChatGPT re-pin-15 P1-1): ownership/mode are enforced UNCONDITIONALLY
+# after the create-or-preserve branch, not only in the create branch. A
+# rev-15-era install has $ENV_FILE at root 0600 — group-unreadable — and the
+# runner (and the unit's ExecStartPre --verify) must read it: preserving the
+# old mode would fail the upgrade. Idempotent on a rev-16+ file. Still never
+# world-readable.
+chown root:"$BROKER" "$ENV_FILE"
+chmod 0640 "$ENV_FILE"
 TOK=$(sed -n 's/^M0_MIRROR_IDENTITY=//p' "$ENV_FILE" | head -1)
 [[ -n "$TOK" ]] || { echo "ABORT: $ENV_FILE exists but records no M0_MIRROR_IDENTITY token."; exit 1; }
 # rev-14 (ChatGPT re-pin-12 new P1), rev-15 hardened: the sentinel now CARRIES
