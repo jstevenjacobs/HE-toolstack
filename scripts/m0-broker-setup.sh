@@ -144,7 +144,13 @@ ENV_FILE=/etc/m0-broker.env
 if [[ ! -s "$ENV_FILE" ]]; then
   TOK=$(openssl rand -hex 32)
   printf 'M0_MIRROR_IDENTITY=%s\n' "$TOK" > "$ENV_FILE"
-  chmod 0600 "$ENV_FILE"
+  # rev-16 (ChatGPT re-pin-14): the RUNNER loads this file directly (fixed
+  # on-disk identity source) so a direct --once/--verify cannot skip the
+  # expected-identity check by running with a clean env. That requires the
+  # broker account to be able to read it: root-owned, broker-GROUP readable,
+  # world-unreadable, matching the EnvironmentFile= the unit loads.
+  chown root:"$BROKER" "$ENV_FILE"
+  chmod 0640 "$ENV_FILE"
   echo "identity: new mirror identity token recorded in $ENV_FILE (rev-15)"
 else
   echo "identity: existing token kept in $ENV_FILE (re-provisioning a token requires deleting the file — an owner act)"

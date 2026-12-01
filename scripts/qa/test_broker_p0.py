@@ -242,15 +242,21 @@ def enqueue(clone, reqs, raw_lines=()):
     sh("git", "push", "origin", "m0-evidence", cwd=clone)
 
 
-def run_broker(tmp, home, *flags, extra_env=None):
+def run_broker(tmp, home, *flags, extra_env=None, no_dev=False):
     """A FRESH runner process per call — exactly what a systemd restart gives.
     Returns the CompletedProcess plus 'cycles' (EXECUTED/REFUSED/PENDING/
-    UNPROVEN/COLLISION decision lines emitted by that one process)."""
+    UNPROVEN/COLLISION decision lines emitted by that one process).
+
+    rev-16 (ChatGPT re-pin-14 fix 3): the suite is a dev/test caller, so the
+    runner gets the EXPLICIT no-identity bootstrap opt-in (hidden
+    --dev-allow-unprovisioned-identity). no_dev=True runs it flagless —
+    production mode, where a missing identity must halt fail-closed."""
     env = dict(os.environ, HOME=str(home))
     if extra_env:
         env.update(extra_env)
+    pre = [] if no_dev else ["--dev-allow-unprovisioned-identity"]
     r = subprocess.run(
-        [sys.executable, str(RUNNER), "--branch", "m0-evidence", *flags],
+        [sys.executable, str(RUNNER), *pre, "--branch", "m0-evidence", *flags],
         capture_output=True, text=True, env=env, timeout=120)
     r.cycles = sum(r.stdout.count(f"{tag} ") for tag in
                    ("EXECUTED", "REFUSED", "PENDING", "UNPROVEN"))
@@ -660,6 +666,13 @@ def main():
         spec = importlib.util.spec_from_file_location("m0_runner", RUNNER)
         runner_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runner_mod)
+
+        def _rp(ns, *rest):
+            """rev-16: in-process run_pass with the EXPLICIT dev bootstrap
+            opt-in. The suite is a dev/test caller; production entry points
+            must carry an expected identity or halt (P0-22u proves that)."""
+            ns.dev_allow_unprovisioned_identity = True
+            return runner_mod.run_pass(ns, *rest)
         probe = Path(tmp) / "fsync-probe" / "obj.json"
         with mock.patch.object(runner_mod.os, "fsync") as fs:
             runner_mod.durable_write(probe, {"hello": "world"})
@@ -839,7 +852,7 @@ def main():
         L17 = runner_mod.Ledger(str(state), str(MIRRORROOT / "mirror17"))
         signers17 = Path(tmp) / "allowed_signers"
         with mock.patch.object(runner_mod.subprocess, "Popen", side_effect=trap_popen):
-            runner_mod.run_pass(a17, signers17, L17)
+            _rp(a17, signers17, L17)
         recs = all_records(clone)
         r17c = next((x for x in recs if x.get("id") == "r17c"), None)
         s17c = json.loads((state / "state" / "r17c.json").read_text())
@@ -1192,7 +1205,7 @@ def main():
                                       state_dir=str(state), owner_principal=PRINCIPAL)
         L17e = runner_mod.Ledger(str(state), str(MIRRORROOT / "mirror17e"))
         with mock.patch.object(runner_mod.subprocess, "Popen", side_effect=trap_popen17e):
-            runner_mod.run_pass(a17e, Path(tmp) / "allowed_signers", L17e)
+            _rp(a17e, Path(tmp) / "allowed_signers", L17e)
         r17e = next((x for x in all_records(clone) if x.get("id") == "r17e"), None)
         check("P0-17e timeout whose kill() itself raises -> durable POST-SPAWN record "
               "with TIMEOUT + cleanup failure, spawn_succeeded true",
@@ -1240,7 +1253,7 @@ def main():
         # a17e / L17e from the P0-17e leg: same state dir, same authority
         with mock.patch.object(runner_mod, "bump_usage",
                                side_effect=real_bump) as bumped17e2b:
-            runner_mod.run_pass(a17e, Path(tmp) / "allowed_signers", L17e)
+            _rp(a17e, Path(tmp) / "allowed_signers", L17e)
         after17e2b = int(json.loads(use_file17e2b.read_text())["count"]) \
             if use_file17e2b.exists() else 0
         check("P0-17e2b bump_usage EXECUTES during a real spawn + counter "
@@ -1280,7 +1293,7 @@ def main():
         with mock.patch.object(runner_mod, "bump_usage",
                                side_effect=OSError("ENOSPC simulated: usage "
                                                    "counter write failed")):
-            exit22 = runner_mod.run_pass(a22, Path(tmp) / "allowed_signers", L22)
+            exit22 = _rp(a22, Path(tmp) / "allowed_signers", L22)
         # (a) halted, publication withheld — BUT child ran and the LOCAL record
         # landed. Read the local durable ledger directly: publication is exactly
         # what rev-10 withholds, so the published clone must NOT contain r22 yet.
@@ -1298,7 +1311,7 @@ def main():
         # fresh request with a valid plan dispatches NOTHING while it stands.
         mk22b = Path(tmp) / "marker22b"
         enqueue(clone, [{"id": "r22b", "argv": ["touch", str(mk22b)]}])
-        exit22b = runner_mod.run_pass(a22, Path(tmp) / "allowed_signers", L22)
+        exit22b = _rp(a22, Path(tmp) / "allowed_signers", L22)
         check("P0-22b durable accounting-halt marker blocks ALL dispatch on a LATER "
               "pass (daemon retry cannot walk past the halt)",
               exit22b == 4 and not mk22b.exists()
@@ -1315,7 +1328,7 @@ def main():
         write_plan(clone, [argv22, argv22c])   # original argv still planned
         sign_plan_authority(tmp, key)
         enqueue(clone, [{"id": "r22c", "argv": argv22}])   # SAME argv, fresh id
-        exit22c = runner_mod.run_pass(a22, Path(tmp) / "allowed_signers", L22)
+        exit22c = _rp(a22, Path(tmp) / "allowed_signers", L22)
         rec22c = next((x for x in all_records(clone) if x.get("id") == "r22c"), None)
         check("P0-22c after owner clears the marker + repairs the counter, the "
               "surviving record exhausts budget for a FRESH id (no free retry)",
@@ -1351,7 +1364,7 @@ def main():
                                        trip22d.__setitem__("on", True),
                                        real_save(ledger, rid, status, note=note,
                                                  req_hash=req_hash))[-1]):
-                exit22d = runner_mod.run_pass(a22d, Path(tmp) / "allowed_signers", L22d)
+                exit22d = _rp(a22d, Path(tmp) / "allowed_signers", L22d)
         check("P0-22d completion-record write failure post-spawn -> same halt, marker "
               "written, publication withheld (no executed-without-record state)",
               exit22d == 4 and (state22d / runner_mod.ACCOUNTING_HALT_PATH).exists()
@@ -1383,7 +1396,7 @@ def main():
         a22e = _types.SimpleNamespace(repo=str(clone), branch="m0-evidence", poll=1,
                                       state_dir=str(state22e), owner_principal=PRINCIPAL)
         L22e = runner_mod.Ledger(str(state22e), str(MIRRORROOT / "mirror22e"))
-        exit22e = runner_mod.run_pass(a22e, Path(tmp) / "allowed_signers", L22e)
+        exit22e = _rp(a22e, Path(tmp) / "allowed_signers", L22e)
         unf22e = state22e / "refusals" / "r22e.json"
         rec_un22e = json.loads(unf22e.read_text()) if unf22e.exists() else {}
         check("P0-22e bad-byte completion record over a valid 'started' state -> no "
@@ -1477,7 +1490,7 @@ def main():
                 return _ExplodeAfterSpawn(real_popen(cmd, *a2, **k2))
             return real_popen(cmd, *a2, **k2)
         with mock.patch.object(runner_mod.subprocess, "Popen", side_effect=trap_popen24):
-            exit24 = runner_mod.run_pass(a24, Path(tmp) / "allowed_signers", L24)
+            exit24 = _rp(a24, Path(tmp) / "allowed_signers", L24)
         proc24 = live24.get("proc")
         rec24 = next((x for x in all_records(clone) if x.get("id") == "r24"), None)
         # rev-11 (Claude re-pin-9 non-blocking 4): PROVE the child is actually
@@ -1555,12 +1568,12 @@ def main():
         with mock.patch.object(runner_mod, "bump_usage",
                                side_effect=OSError("ENOSPC: counter")), \
              mock.patch.object(runner_mod, "durable_write", side_effect=durable22f):
-            exit22f1 = runner_mod.run_pass(a22f, Path(tmp) / "allowed_signers", L22f)
+            exit22f1 = _rp(a22f, Path(tmp) / "allowed_signers", L22f)
         latched_f = runner_mod.ACCOUNTING_LATCH
         with mock.patch.object(runner_mod, "durable_write", side_effect=durable22f):
             trip22f["on"] = True
             enqueue(clone, [{"id": "r22f2", "argv": argv22f2}])
-            exit22f2 = runner_mod.run_pass(a22f, Path(tmp) / "allowed_signers", L22f)
+            exit22f2 = _rp(a22f, Path(tmp) / "allowed_signers", L22f)
         check("P0-22f counter-write failure + halt-marker WRITE failure (record write succeeds, no mirror configured for THIS leg) sets the in-process latch: a SECOND "
               "pass in the SAME process, fresh request id, dispatches NOTHING "
               "(no durable record of the first run exists)",
@@ -1597,7 +1610,7 @@ def main():
         with mock.patch.object(runner_mod, "bump_usage",
                                side_effect=OSError("ENOSPC: counter")), \
              mock.patch.object(runner_mod, "durable_write", side_effect=durable22g):
-            exit22g = runner_mod.run_pass(a22g, Path(tmp) / "allowed_signers", L22g)
+            exit22g = _rp(a22g, Path(tmp) / "allowed_signers", L22g)
         mirror_marker_landed = (mirror22g / runner_mod.ACCOUNTING_HALT_PATH).exists()
         mrec = mirror_marker_landed and json.loads(
             (mirror22g / runner_mod.ACCOUNTING_HALT_PATH).read_text())
@@ -1667,7 +1680,7 @@ def main():
         with mock.patch.object(runner_mod, "bump_usage",
                                side_effect=OSError("ENOSPC: counter")), \
              mock.patch.object(runner_mod, "durable_write", side_effect=durable22r):
-            exit22r = runner_mod.run_pass(a22r, Path(tmp) / "allowed_signers", L22r)
+            exit22r = _rp(a22r, Path(tmp) / "allowed_signers", L22r)
         residual_latched = runner_mod.ACCOUNTING_LATCH
         # same-process proof: the latch DOES stop the next pass despite zero
         # durable evidence anywhere.
@@ -1675,7 +1688,7 @@ def main():
         write_plan(clone, [argv22r, ["touch", str(mk22r2)]])
         sign_plan_authority(tmp, key)
         enqueue(clone, [{"id": "r22r2", "argv": ["touch", str(mk22r2)]}])
-        exit22r2 = runner_mod.run_pass(a22r, Path(tmp) / "allowed_signers", L22r)
+        exit22r2 = _rp(a22r, Path(tmp) / "allowed_signers", L22r)
         runner_mod.ACCOUNTING_LATCH = latch0   # simulate a RESTART (no latch)
         check("P0-22g2 total-durable-failure residual: with counter+record+"
               "marker+mirror ALL failing, nothing durable survives — the latch "
@@ -1710,7 +1723,7 @@ def main():
         with mock.patch.object(runner_mod.Ledger, "save", autospec=True,
                                side_effect=save22h) as _:
             trip22h["on"] = True
-            exit22h = runner_mod.run_pass(a22h, Path(tmp) / "allowed_signers", L22h)
+            exit22h = _rp(a22h, Path(tmp) / "allowed_signers", L22h)
         check("P0-22h state-SAVE failure after a durable record -> same halt: "
               "exit 4 (rev-12 rc split), marker durable, publication withheld, record kept "
               "(third accounting site covered — ChatGPT re-pin-9 nb 4)",
@@ -1747,7 +1760,7 @@ def main():
         with mock.patch.object(runner_mod.Ledger, "save", autospec=True,
                                side_effect=save22i), \
              mock.patch.object(runner_mod, "log", side_effect=_cap22i):
-            exit22i = runner_mod.run_pass(a22i, Path(tmp) / "allowed_signers", L22i)
+            exit22i = _rp(a22i, Path(tmp) / "allowed_signers", L22i)
         check("P0-22i pre-spawn started-save failure: NO dispatch for that "
               "request (child never created, zero side effects), pass CONTINUES "
               "and executes the next request — no crash loop (Claude nb 3)",
@@ -1778,11 +1791,11 @@ def main():
             _buf22j.write(str(msg) + "\n")
         with mock.patch.object(Path, "read_bytes", new=rb22j), \
              mock.patch.object(runner_mod, "log", side_effect=_cap22j):
-            exit22j1 = runner_mod.run_pass(a22j, Path(tmp) / "allowed_signers", L22j)
+            exit22j1 = _rp(a22j, Path(tmp) / "allowed_signers", L22j)
         trip22j["on"] = False
         status_after_p1 = json.loads((state22j / "state" / "r22j.json").read_text())\
                           .get("status")
-        exit22j2 = runner_mod.run_pass(a22j, Path(tmp) / "allowed_signers", L22j)
+        exit22j2 = _rp(a22j, Path(tmp) / "allowed_signers", L22j)
         check("P0-22j unreadable evidence file in the publish loop: pass does NOT "
               "crash, record stays NOT-published with a loud PUBLISH-COPY-FAILED "
               "line and exit 3 = publication pending, the NEXT pass completes the "
@@ -1845,12 +1858,12 @@ def main():
             raise OSError("ENOSPC: counter")
         with mock.patch.object(runner_mod, "bump_usage", side_effect=bump22k), \
              mock.patch.object(runner_mod, "durable_write", side_effect=durable22k):
-            exit22k1 = runner_mod.run_pass(a22k, Path(tmp) / "allowed_signers", L22k)
+            exit22k1 = _rp(a22k, Path(tmp) / "allowed_signers", L22k)
         latch_after22k = runner_mod.ACCOUNTING_LATCH
         runner_mod.ACCOUNTING_LATCH = False          # simulate the restart
         mirror_only_stop = ((mirror22k / runner_mod.ACCOUNTING_HALT_PATH).exists()
                             and not (state22k / runner_mod.ACCOUNTING_HALT_PATH).exists())
-        exit22k2 = runner_mod.run_pass(a22k, Path(tmp) / "allowed_signers", L22k)
+        exit22k2 = _rp(a22k, Path(tmp) / "allowed_signers", L22k)
         # a queue line added AFTER the halted pass: only a fresh process would
         # ever see it — exactly ChatGPT's "a fresh request id after restart".
         enqueue(clone, [{"id": "r22k2", "argv": ["touch", str(mk22k2)]}])
@@ -1955,7 +1968,7 @@ def main():
             _buf22m.write(str(msg) + "\n")
         with mock.patch.object(Path, "exists", new=exists22m), \
              mock.patch.object(runner_mod, "log", side_effect=_cap22m):
-            exit22m = runner_mod.run_pass(a22m, Path(tmp) / "allowed_signers", L22m)
+            exit22m = _rp(a22m, Path(tmp) / "allowed_signers", L22m)
         check("P0-22m halt-mirror read failure (Path.exists raising OSError on a "
               "stale mount) is treated as a halt: loud MIRROR-READ-FAILED line, "
               "rc 4, nothing dispatched, no crash (Claude nb: fail closed)",
@@ -2027,7 +2040,7 @@ def main():
         with mock.patch.object(Path, "exists", new=exists22o), \
              mock.patch.object(runner_mod, "log",
                                side_effect=lambda m: _buf22o.write(str(m) + "\n")):
-            exit22o = runner_mod.run_pass(a22o, Path(tmp) / "allowed_signers", L22o)
+            exit22o = _rp(a22o, Path(tmp) / "allowed_signers", L22o)
         ann22o = None
         try:
             ann22o = json.loads((mirror22o / runner_mod.ACCOUNTING_HALT_PATH).read_text())
@@ -2257,6 +2270,100 @@ def main():
               f"s2={s2.returncode}/{s2.cycles} s2v={s2v.returncode} "
               f"s3={s3.returncode}/{s3.cycles} s4={s4.returncode}/{s4.cycles} "
               f"out2={s2.stdout[-160:]} out2v={s2v.stdout[-160:]}")
+
+        # ---- P0-22u: PRODUCTION-MODE preservation (rev-16; ChatGPT re-pin-14 --
+        # blocking P1 + P2, Claude blocking). No dev opt-in and NO identity
+        # anywhere (default identity file absent - asserted) must halt
+        # fail-closed on a direct --once/--verify: the first-contact bootstrap
+        # write is reachable ONLY behind the explicit hidden dev flag, so no
+        # sentinel is created, nothing fetches, nothing dispatches. And an
+        # invalid-UTF-8 sentinel is a NAMED rc-4 halt, never an uncaught
+        # UnicodeDecodeError crash (Restart=on-failure would loop the unit).
+        assert not Path(runner_mod.IDENTITY_FILE_DEFAULT).exists(), (
+            "P0-22u needs the default identity file ABSENT (paper/container "
+            "environment) - refusing to run against a provisioned host")
+        _no_tok_env = {k: v for k, v in os.environ.items()
+                         if k != "M0_MIRROR_IDENTITY"}
+        prod22u = Path(tmp) / "state22u"
+        t22u_a = MIRRORROOT / "p22u-a"      # substituted, EMPTY third fs
+        t22u_b = MIRRORROOT / "p22u-b"      # substituted, FOREIGN sentinel
+        t22u_a.mkdir(parents=True, exist_ok=True)
+        t22u_b.mkdir(parents=True, exist_ok=True)
+        runner_mod.mirror_token_write(t22u_b / runner_mod.MIRROR_SENTINEL_NAME,
+                                      "B2" * 32)   # foreign sentinel
+
+        u1 = run_broker(tmp, home, "--once", "--state-dir", str(prod22u),
+                        "--halt-mirror-dir", str(t22u_a), no_dev=True,
+                        extra_env=_no_tok_env)
+        check("P0-22u rev-16 production-mode: flagless --once with NO identity "
+              "anywhere halts rc 4 MIRROR-IDENTITY-UNPROVISIONED with zero "
+              "dispatch and NO sentinel created (the rev-15 legacy fallback "
+              "is closed; the bootstrap write is dev-opt-in only)",
+              u1.returncode == 4 and "MIRROR-IDENTITY-UNPROVISIONED" in u1.stdout
+              and u1.cycles == 0
+              and not (t22u_a / runner_mod.MIRROR_SENTINEL_NAME).exists(),
+              f"u1={u1.returncode}/{u1.cycles} out={u1.stdout[-200:]}")
+
+        u2 = run_broker(tmp, home, "--once", "--state-dir", str(prod22u),
+                        "--halt-mirror-dir", str(t22u_b), no_dev=True,
+                        extra_env=_no_tok_env)
+        check("P0-22u rev-16 production-mode: flagless --once against a "
+              "substituted fs carrying a FOREIGN sentinel with no identity "
+              "halts rc 4, zero dispatch (rev-15 fell through to legacy "
+              "dispatch here)",
+              u2.returncode == 4 and "MIRROR-IDENTITY-UNPROVISIONED" in u2.stdout
+              and u2.cycles == 0,
+              f"u2={u2.returncode}/{u2.cycles} out={u2.stdout[-200:]}")
+
+        u3 = run_broker(tmp, home, "--verify", "--state-dir", str(prod22u),
+                        "--halt-mirror-dir", str(t22u_a), no_dev=True,
+                        extra_env=_no_tok_env)
+        check("P0-22u rev-16 production-mode: flagless --verify with no "
+              "identity FAILS with a named identity reason (VERIFY FAIL "
+              "line, no more silent skip)",
+              u3.returncode != 0 and "VERIFY FAIL" in u3.stdout
+              and "identity" in u3.stdout.lower(),
+              f"u3={u3.returncode} out={u3.stdout[-200:]}")
+
+        u4 = run_broker(tmp, home, "--once", "--state-dir", str(prod22u),
+                        "--halt-mirror-dir", str(t22u_b),
+                        extra_env={"M0_MIRROR_IDENTITY": "A1" * 32})
+        check("P0-22u rev-16 control: the SAME foreign sentinel WITH an "
+              "expected identity still halts rc 4 on the rev-15 token "
+              "mismatch (identity compare, not the identity-required branch)",
+              u4.returncode == 4 and u4.cycles == 0
+              and "MIRROR-NOT-INDEPENDENT" in u4.stdout
+              and "does NOT" in u4.stdout,
+              f"u4={u4.returncode}/{u4.cycles} out={u4.stdout[-200:]}")
+
+        (t22u_b / runner_mod.MIRROR_SENTINEL_NAME).write_bytes(
+            b"\xff\xfe not valid utf-8")
+        u5 = run_broker(tmp, home, "--once", "--state-dir", str(prod22u),
+                        "--halt-mirror-dir", str(t22u_b),
+                        extra_env={"M0_MIRROR_IDENTITY": "A1" * 32})
+        check("P0-22u rev-16 malformed sentinel: invalid UTF-8 raises no "
+              "UnicodeDecodeError crash - named rc-4 halt (uncaught it "
+              "would enter the Restart=on-failure loop)",
+              u5.returncode == 4 and u5.cycles == 0
+              and "MIRROR-NOT-INDEPENDENT" in u5.stdout
+              and "Traceback" not in u5.stderr,
+              f"u5={u5.returncode}/{u5.cycles} err={u5.stderr[-200:]}")
+
+        u6 = run_broker(tmp, home, "--verify", "--state-dir", str(prod22u),
+                        "--halt-mirror-dir", str(t22u_b),
+                        extra_env={"M0_MIRROR_IDENTITY": "A1" * 32})
+        check("P0-22u rev-16 malformed sentinel + --verify: fails cleanly "
+              "(VERIFY FAIL names the identity problem), no crash",
+              u6.returncode != 0 and "VERIFY FAIL" in u6.stdout
+              and "identity" in u6.stdout.lower()
+              and "Traceback" not in u6.stderr,
+              f"u6={u6.returncode} out={u6.stdout[-200:]} "
+              f"err={u6.stderr[-120:]}")
+
+        import shutil as _sh22u
+        _sh22u.rmtree(t22u_a, ignore_errors=True)
+        _sh22u.rmtree(t22u_b, ignore_errors=True)
+
 
         # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --
         # The prompt promised, and rev-10 did not deliver: (1) the timeout

@@ -96,13 +96,46 @@ ACCOUNTING_HALT_PATH = "accounting-halt.json"
 MIRROR_SENTINEL_NAME = ".m0-mirror-independent"
 
 
-def mirror_identity_load() -> str:
-    """Rev-15 (ChatGPT re-pin-13 P1 + Claude blocking): the EXPECTED mirror
-    identity is a random token that setup provisions into the broker
-    environment/config — deliberately NOT stored exclusively on the mirror
-    (the sentinel on the mirror carries the same token; the config is the
-    independent record). Empty string = not provisioned (legacy/test mode)."""
-    return os.environ.get("M0_MIRROR_IDENTITY", "").strip()
+IDENTITY_FILE_DEFAULT = "/etc/m0-broker.env"
+
+
+def mirror_identity_load(a=None):
+    """Rev-16 (ChatGPT re-pin-14 blocking P1 + Claude blocking): the EXPECTED
+    mirror identity is a random token that setup provisions into
+    /etc/m0-broker.env (mode 0640 root:$BROKER — the SAME file the systemd
+    unit loads via EnvironmentFile=). The runner loads it from that FIXED
+    ON-DISK PATH itself, so a direct invocation cannot drop the identity by
+    running with a clean environment — rev-15's env-var-only load meant a
+    hand-run '--once' fell into the legacy no-token branch (the mount-
+    substitution bypass). Returns (token, error): error is a named string
+    when the file EXISTS but its identity is unprovable (unreadable or
+    records no token) — callers halt fail-closed. token == "" with error
+    None = identity not provisioned (file absent; explicit env token still
+    honored as a recorded identity)."""
+    path = Path(getattr(a, "identity_file", IDENTITY_FILE_DEFAULT)
+                if a is not None else IDENTITY_FILE_DEFAULT)
+    try:
+        _exists = path.is_file()
+    except OSError as exc:
+        return "", f"identity file {path} probe failed ({exc})"
+    if _exists:
+        try:
+            raw = path.read_text()
+        except (OSError, UnicodeDecodeError) as exc:
+            return "", f"identity file {path} unreadable ({exc})"
+        tok = ""
+        for line in raw.splitlines():
+            if line.startswith("M0_MIRROR_IDENTITY="):
+                tok = line.split("=", 1)[1].strip()
+                break
+        if not tok:
+            return "", (f"identity file {path} exists but records no "
+                        "M0_MIRROR_IDENTITY token")
+        return tok, None
+    env_tok = os.environ.get("M0_MIRROR_IDENTITY", "").strip()
+    if env_tok:
+        return env_tok, None
+    return "", None
 
 
 def mirror_token_write(path: Path, token: str) -> None:
@@ -610,7 +643,28 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             "independence unprovable; refusing dispatch with the accounting "
             "halt (rev-14 per-pass invariant)")
         return EXIT_ACCOUNTING_HALT
-    _tok = mirror_identity_load()
+    _tok, _id_err = mirror_identity_load(a)
+    if _id_err:
+        # rev-16 (Claude): the identity file exists but its token is
+        # unreadable/absent from it — identity unprovable, halt fail-closed.
+        log(f"MIRROR-IDENTITY-UNPROVABLE: {_id_err} — refusing dispatch with "
+            "the accounting halt (rev-16)")
+        return EXIT_ACCOUNTING_HALT
+    if not _tok and not getattr(a, "dev_allow_unprovisioned_identity", False):
+        # rev-16 (ChatGPT re-pin-14 blocking P1): NO recorded identity — not
+        # in the fixed identity file, not in the environment. This halts
+        # BEFORE the sentinel branches: with no expected token, neither an
+        # absent sentinel nor a foreign existing sentinel can be trusted, and
+        # rev-15 fell through to legacy dispatch on BOTH cases. Production
+        # selection of the bootstrap is impossible; only the hidden dev flag
+        # below can reach it, and selecting it is logged LOUD.
+        log("MIRROR-IDENTITY-UNPROVISIONED: no expected mirror identity "
+            "recorded (identity file absent, no M0_MIRROR_IDENTITY) and no "
+            "--dev-allow-unprovisioned-identity flag — the runtime refuses to "
+            "trust or bootstrap a mirror identity it cannot check; halting "
+            "fail-closed (rev-16; remedy: run setup phase 1, which writes the "
+            "identity file and the sentinel explicitly)")
+        return EXIT_ACCOUNTING_HALT
     _sent_stat = None
     try:
         _sent_stat = _sent.stat()
@@ -639,10 +693,15 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             # cannot produce a matching token.
             try:
                 _st_tok = mirror_token_read(_sent)
-            except OSError as exc:
+            except (OSError, UnicodeDecodeError) as exc:
+                # rev-16 (ChatGPT re-pin-14 P2 + Claude): a sentinel with
+                # invalid UTF-8 raises UnicodeDecodeError, which is NOT an
+                # OSError — left uncaught it would crash the daemon into the
+                # Restart=on-failure loop instead of the named rc-4 halt.
+                # Malformed bytes = unprovable identity = fail-closed halt.
                 log(f"MIRROR-NOT-INDEPENDENT: sentinel unreadable ({exc}) — "
                     "expected identity unprovable; halting fail-closed "
-                    "(rev-15)")
+                    "(rev-15/16)")
                 return EXIT_ACCOUNTING_HALT
             if _st_tok != _tok:
                 log("MIRROR-NOT-INDEPENDENT: sentinel identity token does NOT "
@@ -666,6 +725,24 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
             "(rev-15; re-provision explicitly via setup)")
         return EXIT_ACCOUNTING_HALT
     else:
+        # rev-16 (ChatGPT re-pin-14 blocking P1 fix 3): no identity is recorded
+        # ANYWHERE (identity file absent, no env token). A PRODUCTION
+        # invocation must not fall into a bootstrap that trusts an unproven
+        # mirror — halting here is the point of the rev-15 design. The
+        # bootstrap survives only behind an explicit, hidden, deliberately-named
+        # development flag (test/dev use); selecting it is logged LOUD and an
+        # operator can never reach it by forgetting an env var.
+        if not getattr(a, "dev_allow_unprovisioned_identity", False):
+            log("MIRROR-IDENTITY-UNPROVISIONED: no expected mirror identity "
+                "recorded (identity file absent, no M0_MIRROR_IDENTITY) and no "
+                "--dev-allow-unprovisioned-identity flag — the runtime refuses "
+                "to bootstrap an identity into an unproven mirror; halting "
+                "fail-closed (rev-16; remedy: run setup phase 1, which writes "
+                "the identity file and the sentinel explicitly)")
+            return EXIT_ACCOUNTING_HALT
+        log("DEV-MODE: --dev-allow-unprovisioned-identity selected — first-"
+            "contact bootstrap sentinel permitted. NOT valid in production "
+            "(rev-16 explicit test/dev mechanism, never accidental)")
         # Legacy/test mode (no config token, first contact): the runtime may
         # provision a bootstrap sentinel, then MUST compare: the gate NEVER
         # creates the mirror directory itself (rev-15, Claude), and a
@@ -1261,6 +1338,15 @@ def main() -> None:
                       help="exactly one fetch/process/publish cycle, then exit (default)")
     ap.add_argument("--verify", action="store_true",
                     help="self-check deps and plan-verify path, then exit 0/1")
+    # rev-16 (ChatGPT re-pin-14 blocking P1 fix 3): the no-identity legacy
+    # bootstrap is selectable ONLY through this explicit, deliberately-named
+    # flag — never accidentally, never because a production invocation forgot
+    # an environment variable. Production selection of it is logged LOUD.
+    ap.add_argument("--dev-allow-unprovisioned-identity",
+                    action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--identity-file", default=IDENTITY_FILE_DEFAULT,
+                    help="expected mirror identity file (default: the "
+                         "EnvironmentFile the unit loads)")
     a = ap.parse_args()
     allowed_signers = Path(a.allowed_signers)
     L = Ledger(a.state_dir, a.halt_mirror_dir)
@@ -1309,15 +1395,31 @@ def main() -> None:
                                 f"{a.halt_mirror_dir} ({e})")
             # rev-15 (ChatGPT re-pin-13 P1 / Claude blocking): --verify must
             # check the EXPECTED identity too, not just writable + not-same-fs.
-            # When the environment records a token, the sentinel on the mirror
-            # must exist and match it, or verify fails (mount substitution /
-            # lost volume). No token recorded = pre-provisioning check, unchanged.
-            _tok = mirror_identity_load()
+            # rev-16: the expected identity loads from the FIXED on-disk
+            # identity file (or explicit env token), so a direct --verify
+            # cannot skip the check by running with a clean environment.
+            _tok, _id_err = mirror_identity_load(a)
+            if _id_err:
+                problems.append(f"mirror identity unprovable: {_id_err}")
+            elif (not _tok and
+                  not getattr(a, "dev_allow_unprovisioned_identity", False)):
+                # rev-16 (ChatGPT re-pin-14 required repair 4): a direct
+                # --verify with NO recorded identity FAILS — it cannot
+                # confirm the mirror is the provisioned one. Pre-
+                # provisioning checks remain possible only via the explicit
+                # hidden dev opt-in, never by forgetting the env file.
+                problems.append(
+                    "mirror identity NOT provisioned (no identity file, no "
+                    "M0_MIRROR_IDENTITY, no explicit dev opt-in) — cannot "
+                    "confirm the mirror's expected identity (rev-16; run "
+                    "setup phase 1)")
             if _tok:
                 _sent = Path(a.halt_mirror_dir) / MIRROR_SENTINEL_NAME
                 try:
                     _stok = mirror_token_read(_sent)
-                except OSError:
+                except (OSError, UnicodeDecodeError):
+                    # rev-16: invalid UTF-8 in the sentinel is a verification
+                    # FAILURE (unprovable identity), not an uncaught crash.
                     _stok = None
                 if _stok is None:
                     problems.append(
