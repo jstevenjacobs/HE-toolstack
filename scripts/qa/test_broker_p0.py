@@ -16,8 +16,10 @@ P0-17e2b) and makes SKIP count against a clean run. Rev-11 adds the
 halt-fails-stop scenarios (P0-22f/22g/22g2: latch + independent mirror +
 daemon immediate exit), the guarded started-save and publish-copy
 correctness legs (P0-22h/22i/22j), the exact isolated timeout-budget leg
-(P0-17e2c), and the P0-24 pid-gone enhancement. Result counts are NEVER
-asserted from this sentence: the suite row is re-counted from
+(P0-17e2c), and the P0-24 pid-gone enhancement. Rev-18 adds P0-22x
+(FLAGLESS PRODUCTION fixed-path identity read, in-process — ChatGPT
+re-pin-16 P1). Result counts are NEVER asserted from this sentence: the suite
+row is re-counted from
 the committed scripts/qa/run-artifacts/rev12_test_atpin.log (re-counted from
 that artifact, never from this sentence) (ChatGPT re-pin-7 P1: the result
 row cites the artifact committed IN this repo, not a /tmp scratch log; the
@@ -110,6 +112,16 @@ generator, never asserted from this file (ChatGPT re-pin-7 P1-2). Checks:
                                   orphan survives the uncertainty path
                                   (ChatGPT re-pin-8 non-blocking 3; Claude
                                   re-pin-7 non-blocking 3; rev-10)
+  P0-22x  flagless PRODUCTION fixed-path identity read (--once + --verify +
+                                  mismatch discriminator), driven IN-PROCESS
+                                  with the production path constant
+                                  IDENTITY_FILE_DEFAULT patched to a fixture —
+                                  the path VALUE and the in-process call are
+                                  disclosed substitutions; root:broker
+                                  ownership of the real /etc file stays
+                                  unverifiable in non-root CI (disclosed,
+                                  not faked)
+                                  (ChatGPT re-pin-16 P1; rev-18)
 Usage: python3 scripts/qa/test_broker_p0.py
 """
 import hashlib
@@ -302,12 +314,14 @@ def main():
         # setup-provisioned storage: create them all at suite setup, on the
         # independent /dev/shm fs. Same-fs NEGATIVE mirrors live under tmp and
         # are made by their own legs; identity-token legs write their own
-        # sentinels.
+        # sentinels. (rev-18: mirror22x joins the list for the P0-22x
+        # production-path legs; mirror22v — P0-22v's fixture — was never in
+        # this list: it is created by its own leg and removed at its end.)
         for _mf in ("mirror-default", "mirror17", "mirror17e", "mirror22",
                     "mirror22d", "mirror22e", "mirror22f", "mirror22g",
                     "mirror22h", "mirror22i", "mirror22j",
                     "mirror22n", "mirror22q", "mirror22r", "mirror22s",
-                    "mirror24"):
+                    "mirror22x", "mirror24"):
             (MIRRORROOT / _mf).mkdir(parents=True, exist_ok=True)
         counter = Path(tmp) / "counter.txt"
 
@@ -2373,6 +2387,11 @@ def main():
         _sh22u.rmtree(t22u_b, ignore_errors=True)
 
         # ---- P0-22v: IDENTITY-FILE LOADING with a CLEAN ENVIRONMENT (rev-17;
+        # SCOPE (rev-18, ChatGPT re-pin-16 P1): v1/v2 route the fixture
+        # through the harness's DEFAULT dev opt-in +
+        # M0_RUNNER_DEV_IDENTITY_FILE = the DEVELOPMENT path-selection
+        # branch. Flagless PRODUCTION fixed-path positive evidence is the
+        # P0-22x block below.
         # ChatGPT re-pin-15 P1-2 required tests). P0-22u proves the production
         # fixed path REFUSES without an identity; these legs prove the loader
         # actually READS the provisioned identity file (dispatch happens with
@@ -2517,6 +2536,116 @@ def main():
               f"w1={w1.returncode} w2={w2.returncode} "
               f"mode=0o{_mode_after:o} out={w1.stdout[-200:]} err={w1.stderr[-160:]}")
 
+
+
+        # ---- P0-22x: FLAGLESS PRODUCTION fixed-path identity read,
+        # IN-PROCESS (rev-18; ChatGPT re-pin-16 P1 required repair) ------
+        # ChatGPT re-pin-16 P1 (verified correct): P0-22v's POSITIVE legs
+        # v1/v2 go through run_broker WITHOUT no_dev, so the harness injects
+        # --dev-allow-unprovisioned-identity and the fixture is routed by
+        # M0_RUNNER_DEV_IDENTITY_FILE = the DEVELOPMENT path-selection branch
+        # (runner mirror_identity_load, rev-17 block). They prove the loader
+        # reads a provisioned FILE, not that a FLAGLESS production --once/
+        # --verify reads the fixed production source. This block closes that
+        # evidence gap: real main() driven in-process, NO dev flag anywhere,
+        # NO M0_RUNNER_DEV_IDENTITY_FILE, NO M0_MIRROR_IDENTITY. DISCLOSED
+        # SUBSTITUTIONS: (1) unprivileged CI cannot create /etc/m0-broker.env,
+        # so the module constant IDENTITY_FILE_DEFAULT is patched to a tmp
+        # fixture — the PATH VALUE is substituted, the read/parse/compare
+        # code path is production's (same discipline as P0-22w's chown
+        # substitution); (2) root:broker ownership of the REAL /etc file
+        # remains unverifiable in non-root CI — disclosed, not faked.
+        import contextlib as _ctx22x, io as _io22x
+        assert not Path("/etc/m0-broker.env").exists(), (
+            "P0-22x needs the REAL production identity path ABSENT "
+            "(paper/container environment) — refusing to run against a "
+            "provisioned host")
+        latch0x = runner_mod.ACCOUNTING_LATCH
+        mirror22x = MIRRORROOT / "mirror22x"
+        tok22x = "A7" * 32
+        state22x = Path(tmp) / "state22x"
+        state22x2 = Path(tmp) / "state22x2"
+        fp22x = Path(tmp) / "envfile22x"
+        fp22x.write_text(f"M0_MIRROR_IDENTITY={tok22x}\n", encoding="utf-8")
+        runner_mod.mirror_token_write(
+            mirror22x / runner_mod.MIRROR_SENTINEL_NAME, tok22x)
+        argv22x = ["touch", str(Path(tmp) / "marker22x")]
+        argv22x2 = ["touch", str(Path(tmp) / "marker22x2")]
+        write_plan(clone, [argv22x])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22x", "argv": argv22x}])
+
+        def main22x(*flags):
+            """In-process main() with CLEAN production env: no dev flag on
+            argv, no M0_MIRROR_IDENTITY in the environment (restored after).
+            Returns (exit-code-or-None, captured stdout)."""
+            buf = _io22x.StringIO()
+            code = "MAIN-RETURNED-NOT-NONE"   # --verify returns normally
+            old_argv = sys.argv
+            with mock.patch.dict(os.environ), \
+                 mock.patch.object(runner_mod, "IDENTITY_FILE_DEFAULT",
+                                   str(fp22x)):
+                os.environ.pop("M0_MIRROR_IDENTITY", None)
+                try:
+                    sys.argv = ["m0-broker-runner.py", *flags]
+                    with _ctx22x.redirect_stdout(buf), \
+                         _ctx22x.redirect_stderr(buf):
+                        try:
+                            _ret22x = runner_mod.main()
+                        except SystemExit as e:
+                            code = e.code
+                        else:
+                            code = _ret22x
+                finally:
+                    sys.argv = old_argv
+            return code, buf.getvalue()
+
+        _common22x = ["--repo", str(clone), "--branch", "m0-evidence",
+                      "--allowed-signers", str(Path(tmp) / "allowed_signers"),
+                      "--owner-principal", PRINCIPAL]
+        x1_code, x1_out = main22x("--once", *_common22x,
+                                  "--state-dir", str(state22x),
+                                  "--halt-mirror-dir", str(mirror22x))
+        check("P0-22x rev-18 flagless production --once: identity read from "
+              "the FIXED production source (IDENTITY_FILE_DEFAULT, patched "
+              "path VALUE only), no dev flag, no env token => rc 0, "
+              "EXECUTED r22x, marker present",
+              x1_code == 0 and "EXECUTED r22x" in x1_out
+              and (Path(tmp) / "marker22x").exists()
+              and "DEV-MODE" not in x1_out
+              and "M0_RUNNER_DEV_IDENTITY_FILE" not in x1_out,
+              f"code={x1_code} out={x1_out[-300:]}")
+        x2_code, x2_out = main22x("--verify", *_common22x,
+                                  "--state-dir", str(state22x),
+                                  "--halt-mirror-dir", str(mirror22x))
+        check("P0-22x rev-18 flagless production --verify: same fixed-path "
+              "identity + matching sentinel => VERIFY OK (no VERIFY FAIL "
+              "line; --verify exits 1 on problems, returns otherwise)",
+              x2_code is None and "VERIFY OK" in x2_out
+              and "VERIFY FAIL" not in x2_out,
+              f"code={x2_code} out={x2_out[-300:]}")
+        # discriminator: the read is REAL. Foreign sentinel under an intact
+        # fixed-path identity => production path halts on the MISMATCH,
+        # which an ignored/inert file read could not produce.
+        runner_mod.mirror_token_write(
+            mirror22x / runner_mod.MIRROR_SENTINEL_NAME, "5C" * 32)
+        write_plan(clone, [argv22x2])
+        sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22x2", "argv": argv22x2}])
+        x3_code, x3_out = main22x("--once", *_common22x,
+                                  "--state-dir", str(state22x2),
+                                  "--halt-mirror-dir", str(mirror22x))
+        check("P0-22x rev-18 mismatch discriminator: flagless --once with "
+              "fixed-path identity + FOREIGN sentinel halts rc 4 "
+              "MIRROR-NOT-INDEPENDENT (does NOT match), dispatches NOTHING "
+              "(proves the file token was actually compared, not ignored)",
+              x3_code == runner_mod.EXIT_ACCOUNTING_HALT
+              and "MIRROR-NOT-INDEPENDENT" in x3_out
+              and "does NOT" in x3_out and "EXECUTED" not in x3_out
+              and not (Path(tmp) / "marker22x2").exists(),
+              f"code={x3_code} out={x3_out[-300:]}")
+        runner_mod.ACCOUNTING_LATCH = latch0x   # fresh-process semantics
+        _sh22u.rmtree(mirror22x, ignore_errors=True)
 
 
         # ---- P0-17e2c: EXACT usage-file isolation (ChatGPT re-pin-9 nb 1) --

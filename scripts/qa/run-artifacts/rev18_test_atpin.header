@@ -1,0 +1,57 @@
+CODE-PIN: to-be-parsed-from-git (commit carrying this file; see CODE-PIN note)
+CODE-PIN note: field renamed CODE-PIN per ChatGPT re-pin-10 P1 — the pin
+  recorded here is the SUITE CODE PIN (the commit whose runner/test bytes this
+  run exercised), not the review pin (the later commit that embeds this
+  artifact's counts in the council claim table). Reviewers read the real 40-hex
+  value mechanically: git log -1 --format=%H -- scripts/qa/run-artifacts/rev18_test_atpin.header
+SUITE-EXIT: 0
+PASS-COUNT: 107
+FAIL-COUNT: 0
+SKIP-COUNT: 0
+RUN-ENV: python3 3.13.5, non-root (uid 10000; no chmod-000 skip), Linux WSL
+RUN-MODE: executed in the working tree of the repository whose committed
+  bytes BECOME the code pin by the commit made immediately after this run
+  (artifact + reviewed files land in ONE commit). Honest mechanism per ChatGPT
+  re-pin-11 repair 5: the claim-table import chain does NOT perform a fresh
+  suite run — it RE-COUNTS PASS/FAIL/SKIP from the committed log embedded
+  beside this header and checks every claim anchor against
+  `git show <PIN>:file`. The equivalence of these bytes to the run inputs
+  rests on the immediate single commit (no reviewed-file edit between run and
+  pin), not on re-execution, and the generator FAILS LOUD if the log summary
+  line disagrees with its re-count or any anchor is absent or ambiguous.
+P0-22x DISCLOSURES (rev-18; ChatGPT re-pin-16 P1): the three flagless
+  PRODUCTION fixed-path legs drive the real runner main() IN-PROCESS with
+  argv/exit captured via redirection. Two substitutions are disclosed, not
+  hidden: (1) the PATH VALUE — unprivileged CI (uid 10000) cannot create
+  /etc/m0-broker.env, so the module constant IDENTITY_FILE_DEFAULT is patched
+  to a tmp fixture; the read/parse/compare CODE PATH is production's
+  (mirror_identity_load, same discipline as the P0-22w chown substitution),
+  and the leg asserts the REAL /etc/m0-broker.env is ABSENT before running;
+  (2) root:broker OWNERSHIP of the real /etc file remains unverifiable in
+  non-root CI — disclosed, not faked (P0-22w covers mode normalization with a
+  disclosed self:self ownership substitution). No leg uses
+  --dev-allow-unprovisioned-identity, M0_RUNNER_DEV_IDENTITY_FILE, or an
+  M0_MIRROR_IDENTITY environment token (asserted absent from the captured
+  env; leg x1 additionally asserts no DEV-MODE line in output). The mismatch
+  leg x3 rewrites the sentinel to a FOREIGN token and requires the rc-4
+  MIRROR-NOT-INDEPENDENT (does NOT match) halt with zero dispatch —
+  evidence the file token was genuinely read and compared, not ignored.
+P0-22v SCOPE (rev-18 note): v1/v2 route the fixture through the harness
+  default dev opt-in + M0_RUNNER_DEV_IDENTITY_FILE = the DEVELOPMENT
+  path-selection branch. They remain dev-path evidence; the flagless
+  PRODUCTION positive evidence is P0-22x. (ChatGPT re-pin-16 P1 accepted.)
+P0-22w DISCLOSURE (carried): the executed setup-identity-block legs substitute
+  the single `chown root:` token with a legal self:self (uid 10000, no sudo) —
+  ownership cannot be asserted in CI; the MODE assertions (0600 -> 0640) and
+  the positional structural check (chmod/chown AFTER the create/else branch)
+  are unaffected by the substitution and are what ChatGPT re-pin-15 P1-1
+  demanded.
+CARRY (rev-18 scope): scripts/m0-broker-runner.py, scripts/m0-broker-setup.sh
+  and workflows/m0-interview-protocol.md are BYTE-IDENTICAL to pin
+  c93aa3f89369a046c8c13044b39eac820cc24392 (verified pre-commit via
+  `git diff --quiet c93aa3f -- <files>`) — the §3.8 slice hash
+  c91a5b83e83c4235 asserted by Grok at re-pin-16 is unchanged.
+GATES: TOTAL 27, FAILS 0 (scripts/qa/gates_v13.py in the same tree; re-counted
+  into the claim-table gates row from scripts/qa/run-artifacts/rev18_gates_atpin.log).
+Q12 DISCLOSURE: branch pushed with PAT PD-toolstack-1<REDACTED-GH-token>; repo currently private.
+SUITE-LOG: rev18_test_atpin.log (same directory; counts re-derived from it).
