@@ -25,7 +25,7 @@ Advisers cannot fetch — the owner pastes every document to you as an attachmen
 - Your previous reply, re-pin-15 (Claude): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/c93aa3f89369a046c8c13044b39eac820cc24392/workflows/adviser-input/round-07/reply-claude-protocol-repin15.md
 - Claim table, verbatim (the mechanical generator's literal stdout AT this pin; committed in the post-pin plumbing commit `aea00449cc58354d9084304b0423c23a89c04ccb` — a pin-reading generator cannot predate its own pin, re-pin-10 precedent): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/aea00449cc58354d9084304b0423c23a89c04ccb/workflows/adviser-prompts/round-07/claim-table-repin17.md
 - Claim-table generator (rev-17 cycle; same plumbing commit): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/aea00449cc58354d9084304b0423c23a89c04ccb/scripts/qa/gen_claim_table_repin17.py
-- Ledger (row `DP-R7-rev17` + this cycle's `DP-R7-repin16` dispatch row — a pin-reading generator cannot predate its own pin, so the rev-17 rows land in the post-pin plumbing commits, re-pin-15 precedent): URL in the final dispatch block below (plumbing rule: every URL value must be a pushed ancestor SHA before writing).
+- Ledger (row `DP-R7-rev17` + this cycle's `DP-R7-repin16` dispatch row — a pin-reading generator cannot predate its own pin, so the rev-17 rows land in the post-pin plumbing commits, re-pin-15 precedent): https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/859d3a8bdd420d6a4223e4b0595fa232a0580c83/workflows/ledger.md
 
 ## What rev-17 changed (mapped to your re-pin-15 inputs)
 
