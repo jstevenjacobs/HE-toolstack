@@ -1,62 +1,127 @@
-# M0 runner script-change proposal — evidence-commit anchoring + signed records (rev-21 companion, separately ruled)
+# PROPOSAL v2 — broker publication-SHA persistence, journal export, wave-close signing (re-anchored after Claude re-pin-21 REJECT)
 
-Status: **PROPOSAL ONLY. Not applied. Not reviewed. No code in the current tree
-reflects any of this.** Owner ruling (e) (2026-12-03): protocol-only rev-21 now;
-this change is submitted to the council as a SEPARATE, explicitly-ruled proposal.
-Until the council returns 2/2 ACCEPT on a branch containing it, the frozen scripts
-at `132c92a63ebd45236debc603941f849bf48790d2` remain the implementation of record.
+Status: **PROPOSAL ONLY. Not applied.** Zero script changes exist in this branch: all
+five frozen scripts (`scripts/m0-broker-runner.py`, `scripts/m0-broker-setup.sh`,
+`scripts/m0-broker-revoke-keys.sh`, `scripts/qa/test_broker_p0.py`,
+`scripts/qa/gates_v13.py`) are byte-identical to `132c92a6` at this pin. If adopted,
+EVERY carrier loses byte-identity to `132c92a6` and a NEW code pin + fresh 2/2 vote is
+required before any cutover act.
 
-## Why (council findings this would close)
-- ChatGPT re-pin-20 P1-1: the runner's publication path never persists the pushed
-  evidence commit SHA anywhere the council can reconcile against — the §3.6(d')
-  protocol procedure (rev-21) must currently derive commit→record mapping from the
-  commits' own diffs because the journal carries no SHA.
-- Claude re-pin-20: commit author metadata is plain text any write-capable
-  credential can set; the runner signs nothing, so §3.7's rejection of embedded
-  signatures (sound when the container held no write path) no longer holds under
-  owner ruling (d).
+## What happened to v1
+v1 was **REJECTED as drafted by Claude (advisor) at re-pin-21, and the rejection was
+correct in full.** v1's anchors were drafted from memory, not from the pinned file: its
+cited constants (`LEDGER_FILE` L36, `STATE_FILE` L44), its cited functions (`_record()`
+L549–557, `_pub_stage` L1138–1157, `_publish_wave` L1284–1316), and its claims about
+existing behavior (per-record SHA-256 digest rows; a `publication-failed` journal row on
+push failure) do not exist in `scripts/m0-broker-runner.py`. There is no
+`journal.jsonl` anywhere in the runner. v1's footer claimed the anchors were verified at
+`132c92a6`; the claim did not hold. v1 is withdrawn without argument. v2's anchors below
+are mechanically extracted from the runner AT this pin (`grep -n` on
+`git show <pin>:scripts/m0-broker-runner.py`), and the runner is byte-identical to
+`132c92a6` and to the rev-21 pin, so they hold at all three.
 
-## Cited current behavior (verified in the pinned tree, `scripts/m0-broker-runner.py`)
-- L36 `LEDGER_FILE = .../journal.jsonl`; L44 `STATE_FILE = .../state.json`.
-- `_record()` (L549-557): each decision record = `json.dumps(...)+"\n"` appended to
-  journal.jsonl — SHA-256 digest computed per record, but no commit SHA field.
-- `_pub_stage` (L1138-1157): stages `records/<id>.json` + `refusals/<id>.json`.
-- `_publish_wave` (L1284-1316): stages all unpublished records; commits
-  `broker(<branch>): <n> records <ts>`; `git push origin <branch>`; on push success
-  marks records `published` in state.json. **The pushed SHA is never journaled.**
-  On push failure a `publication-failed` journal row is appended.
+## Premise Claude agreed with
+The runner never persists the pushed evidence commit SHA, and the runner signs nothing.
+Both remain true and are what this proposal addresses.
 
-## Proposed change (exactly two additions; no other behavior touched)
-1. **SHA persistence.** After a successful `git push`, run
-   `git -C <evidence-repo> rev-parse HEAD` and append a journal row
-   `{"type":"publication","wave":…,"commit_sha":…,"records":[ids],"ts":…}`
-   to `journal.jsonl` (same `_append`-with-fsync path as `publication-failed`,
-   L1311 pattern). The journal is host-side (§3.3), outside both repos.
-2. **Owner-side key verification, not container signing.** The container holds NO
-   signing key (§3.3 threat bound). Verification therefore uses the council-side
-   `ssh-keygen -Y verify` pattern already in §3.6(e): at wave close the broker
-   emits a wave-close digest over (journal-tail row for that wave's publication +
-   record-set digest + evidence HEAD SHA), signed by the HOST-held key already used
-   for plan signatures; the council verifies against the owner-pinned key. This is
-   the same trust path as signed plans — no new credential class in the container.
+## Anchors (mechanical, `scripts/m0-broker-runner.py` at this pin)
+- L85–86: `RECORD_DIR = "workflows/m0-evidence/records"` / `REFUSAL_DIR =
+  "workflows/m0-evidence/refusals"`. Durable state is per-request JSON files under the
+  M0 root (`state/`, `records/`, `refusals/`, `usage/` — L196 comment). **No
+  `journal.jsonl` exists and none is proposed.** "Journal" below = this per-request
+  durable store, exported on demand.
+- L237 `class Ledger`; L281 `def pending(self)` — ledger keys whose disposition is
+  recorded locally but NOT yet confirmed pushed.
+- L220 `def durable_write(path, obj)` — the durability primitive all record writes use.
+- L602 `def run_pass(a, allowed_signers, L) -> int` — publication is **inline in
+  run_pass**, not a separate function (v1 named functions that do not exist).
+- L1259 publish-section comment; L1270 `pend = L.pending()`; L1307 commit
+  `-m f"broker({a.branch}): {len(pend)} records {now()}"`; L1308
+  `git_checked(a.repo, "push", "origin", a.branch)`. The pushed commit's SHA is
+  **never captured** — not at L1308, not at L1325.
+- L1309–1311: push-failure path logs `evidence publication FAILED (state kept, will
+  retry)` and returns 3. **No journal row is written** (v1 claimed the opposite).
+- L1312–1316: on push success each pending rid's state file gains
+  `"status": "published"` — per-request status only, still no SHA; L1324 logs
+  `published <n> dispositions (durable, confirmed push)`.
+- L308 `verify_plan` + L341: plan signatures verify via `ssh-keygen -Y verify -f
+  allowed_signers -I <principal>`. The broker holds **no signing key today**; the
+  owner's key in `allowed_signers` is the only signature root (v1's "HOST-held key
+  already used for plan signatures" misdescribed who holds what).
+
+## The gap this closes
+1. §3.6(d′) step 3 must reconcile every interval commit against broker journal
+   content; today the mapping can only be reconstructed from commit diffs, because the
+   store cannot tie a record set to a branch commit.
+2. §3.6(d′) step 5 (rev-22 executable spec) requires a broker-side export with
+   digest/count/span — the runner has no export path.
+3. The §3.5 anchor is an owner manual act; a machine-checkable broker-side statement
+   about the same wave close would let the council cross-check the two.
+
+## Proposed change — complete list (v1's "exactly two additions" understated the
+## change; this is the true list)
+**A1. Publication-SHA capture.** After the L1308 push succeeds:
+`git -C <repo> rev-parse HEAD`, then `durable_write` a publication record
+`publications/<ts>-<sha12>.json` = {pushed_sha, parent_sha, branch, record_ids, ts}
+BEFORE pending is cleared (ordering rationale: A4 crash window). Log line extended to
+include the SHA.
+**A2. Wave export.** `--export-wave <checkpoint> <head>`: walks the durable store, emits
+the export file §3.6(d′) step 5(a) requires (every record/refusal JSON touched in the
+interval + wave manifest) outside both repos, plus {sha256, record_count, span}.
+**A3. Wave-close signing (new trust anchor, custody specified).**
+`--sign-wave-close` builds `wavelock.json` = {wave, evidence_HEAD, retention_pack_digest,
+export_digest, ts} and signs it `ssh-keygen -Y sign` with a **new broker-side key**.
+Custody (v1 omitted all of this): private key generated on the broker host at cutover
+(§3.1 phase-2 gains one keygen), never leaves the host, Hermes holds nothing; the PUBLIC
+key is pinned by the owner into `~/.ssh/m0-allowed-signers` (same file/pattern the
+runner already verifies plans against) AND published in the retention pack so the
+council verifies without asking the agent for anything. Scope honesty: this signature
+proves what the **broker** asserted at wave close — not what the owner did. The owner's
+§3.5 external anchor stays required; rev-22's *anchored wave* needs BOTH.
+**A4. Crash-window recovery (ChatGPT re-pin-21 P2-1).** If the host dies after the L1308
+push but before the A1 write: the evidence is on the branch, the local publication
+record is absent, and because pending is cleared only after A1 (A1's ordering), a naive
+retry would re-push and create an orphan commit. Defined recovery, executed at the start
+of the next pass: for each pending rid, compare local record bytes against the remote
+branch (`git fetch` + blob compare); every rid already on the branch byte-equal ⇒ write
+the publication record with `"recovered": true` + the observed remote SHA from the fetch
+⇒ clear pending. Never re-dispatch, never re-push. Loud log line. Unmatched rids fall
+through to the normal publish path (safe: their evidence is genuinely unpushed).
+**A5. Regression tests (additions to `scripts/qa/test_broker_p0.py`).** (i) push success
+⇒ publication record exists with correct SHA; (ii) simulated crash between L1308 and A1
+⇒ next pass recovers, no orphan commit, remote bytes matched; (iii) export
+digest/count/span exact on a synthetic wave; (iv) wave-close signature verifies against
+the pinned public key, fails on tamper; (v) partial-remote visibility recovery (some
+rids on branch, some not); (vi) push-failure path still writes no publication record.
+**A6. Setup touch.** §3.1 phase-2 keygen for the A3 key + pubkey pinning instructions
+(one-time owner web act added to §8's count if adopted). Protocol text itself needs no
+change beyond what rev-22 already contains (A1–A5 are the implementation of
+already-written protocol obligations).
 
 ## Cost & risk (honest)
-- Script change reopens byte-identity: every carrier of the "runner byte-identical
-  to 132c92a6" carry-forward (Grok's §3.8 architecture carry, ChatGPT's blob-SHA
-  table, Claude's runner-scope ACCEPT) must be re-earned against the new blob.
-- Test suite must gain regression coverage (publication row written on success,
-  absent on push failure, fsync durability parity with P0-6/7/8/12 expectations);
-  gates updated to pin the new blob.
-- Scope discipline: if approved, the diff is confined to `_publish_wave` + one
-  journal-row schema + tests/gates; the decision engine, gates logic, and revoke
-  scripts are untouched.
+- Adoption reopens byte-identity for runner + tests (+ setup script under A3/A6): every
+  carry-forward that names `132c92a6` for those files must be re-earned at a new pin
+  with fresh suite + gates + 2/2.
+- A3 introduces a second signature root; councils must pin two keys (owner + broker).
+  Subsetting (below) is available if a member wants A3 decided separately.
+- New code paths (export, recovery, signing) are themselves attack surface; A5 exists
+  for that reason and each path is test-first.
 
 ## What this does NOT fix
-- It cannot make the PAT unable to forge commits — provenance detection stays with
-  §3.6(d') + §3.5 external anchor (rev-21 protocol text). It upgrades the journal
-  from "record content" to "record content + the SHA under which it shipped", which
-  is what the (d') per-commit reconciliation needs to be checkable without
-  diff-reconstruction.
+- It cannot make the PAT unable to forge commits. Provenance detection stays with
+  §3.6(d′) + the §3.5 owner anchor. A1 upgrades the journal from "record content" to
+  "record content + the SHA under which it shipped"; A2/A3 make the council's
+  verification steps mechanical instead of reconstructive. None of it removes the
+  owner-accepted residual — rev-21/rev-22 disclose it honestly and this proposal only
+  sharpens detection of its exploitation.
 
-Anchors: all line numbers cited are at 132c92a6 (== current HEAD for this file,
-byte-identical through rev-21).
+## Decision asked (separate ruling AFTER the rev-22 protocol vote)
+Accept A1–A6 as specified → implementation rev + new code pin + fresh 2/2 before it
+binds; or reject; or accept a subset (A1+A2+A4+A5+A6 without A3 defers the broker-key
+trust question to its own ruling). R-4/R-5/R-7 exception records and the DESIGN-REVIEW
+§10 HARD STOP are untouched by this proposal.
+
+Anchors: every line above was extracted by `grep -n` against
+`git show <this-pin>:scripts/m0-broker-runner.py` at creation of this document, then
+re-verified against the pin recorded in the dispatch prompt. No anchor in this document
+is quoted from memory.
