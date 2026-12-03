@@ -176,7 +176,7 @@ def dprime_steps(t):
     sec = t[i:j]
     steps = ["**Checkpoint.**", "**Enumerate the whole interval.**",
              "**Reconcile each commit.**", "**Fail loud.**",
-             "**Council obtains the journal**"]
+             "**Reference-channel requirement.**"]
     pos = -1
     for s in steps:
         k = sec.find(s)
@@ -185,7 +185,7 @@ def dprime_steps(t):
         if k < pos:
             raise SystemExit(f"§3.6(d') steps out of order at {s}")
         pos = k
-    for vocab in ("rev-list", "--is-ancestor", "NEVER waived",
+    for vocab in ("rev-list", "--is-ancestor", "never waived",
                   "merge-base"):
         if vocab not in sec:
             raise SystemExit(f"§3.6(d') vocabulary absent: {vocab}")
