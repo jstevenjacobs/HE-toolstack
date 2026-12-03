@@ -1,4 +1,4 @@
-# M0 Interview Protocol (Round-07) — rev-20
+# M0 Interview Protocol (Round-07) — rev-21
 
 **Purpose.** Progress through the M0 gate with the human operator contributing only judgment (plus the bounded owner-run cutover sequence, §3.1), never mechanical labor. Every mechanical act — typing commands, running drills, hashing outputs, drafting evidence — runs through the plan-gated broker (§3) or is verified by the council. This protocol is a PROCESS design: it changes no ticket, no gate, no §9 row, no D-number, grants no authorization, and changes no council standard (evidence rules, 2/2 verdicts, three-state discipline, §9 exceptions, DESIGN-REVIEW §10 HARD STOP all unchanged). It defines who does what during M0 execution and what counts as evidence. The operator's total contribution across all of M0 is: ~20 sentences of authority (one per approval/ruling/signature, verbatim), one cold-session paste plus one challenge response, one archive fetch, and the bounded owner-run cutover sequence with the owner's own hands (§3.1, counted honestly in §8). Nothing else typed into a shell, nothing manually assembled.
 
@@ -21,6 +21,7 @@
 
 
 **rev-19.** Round-07 Wave-0 pre-cutover halt `DP-W0-pre-cutover-halt` (ledger 2026-12-02) + owner ruling branch (b): Wave 0's pre-phase-1 probes found the container's git credential (a fine-grained Personal Access Token served via `core.askpass`) is NOT scoped to the control repository — it can API-read the private evidence repository (`GET /repos/jstevenjacobs/HE-toolstack-evidence` -> 200) while its git-protocol endpoints answer 401/403; admin disproven via admin-gated `branch-protection` GETs 403 on BOTH repos (GitHub's owner-view `permissions.admin:true` is account identity, not token grant); push rights deliberately left UNPROBED pre-cutover (no write attempted against the anchor repo). §3.1's revocation inventory is SSH-shaped, so a github.com credential is outside the cutover's revocation reach. Owner ruling (b) accepts the credential's READ scope as a governed residual risk and amends the protocol rather than weaken the boundary: §3.1 inventory-scope clause; §3.2 residual-risk clause; new §3.6 leg (g) credential-class post-cutover re-probe (six legs -> seven; any observed evidence-repo WRITE capability is a FAILED gate); §3.7 push-rights wording tied to leg (g); §8 honest-labor addendum for two extra owner web acts observed in real Wave 0 (creating the private empty evidence repo; the github.com credential disposition). Zero script changes; §3.8's slice byte-untouched (standing carry criterion). Defects disclosed, left in place per §6a (append-only corrections, no silent repair): rev-18's changelog row was never committed at the accepted pin 132c92a63ebd45236debc603941f849bf48790d2 (rev-15/16/17 rows ARE present — this row corrects the earlier session-message claim that rev-16/17 were missing); a stray `/usr/bin/bash` line sits inside the ledger appendix table between rows `DP-R7-rev18` and `DP-R7-repin18-replies`, present since 8b9d26f4458339eb301da6057fca5ce2c94355f1. Draft text under re-pin-19 review — binding only on the council's 2/2 at the re-pin-19 pin.
+**rev-21 (this file; 2026-12-03, owner ruling (e): protocol-only rev-21 + separate script-change proposal to council):** closes ChatGPT re-pin-20 P1-1/P1-2 and Claude re-pin-20 advisor findings WITHOUT script changes. §3.6 leg (d) now includes AND is executed via the new **§3.6(d') full branch-history reconciliation** (checkpoint = last council-fetched-and-accepted HEAD; ancestry check `merge-base --is-ancestor` — rewritten history is itself a FAILED gate; enumerate EVERY commit in the interval, never an author-filtered subset; per-commit content mapping to broker-journal record IDs via the commit's own diff; any unmatched commit / unexplained file / missing record / gap = FAILED gate, never waived by `m0broker` author metadata). §3.6(g) anti-bypass sentence restated to depend on (d') + the §3.5 anchor and to declare the property **UNPROVEN by construction until both execute at a wave close** (Claude re-pin-20). §3.5 gains an **anchor-independence clause**: the retention pack committed through the agent-accessible path is NOT an anchor against the owner-accepted residual (rewritable by it); the operative wave-close anchor is recorded by the owner OUTSIDE every credential in the §3.6(g) inventory — Sigstore/Rekor publication where supported and/or an owner-held offline ledger entry — and a wave without such an anchor must state its branch provenance is consistency-checked only, NOT anchored, with no forgery-resistance claim. Claim-table generator re-pin-21 asserts §3.6(g)/(d') language mechanically instead of hand-paraphrase (ChatGPT rev-20 P1-2); B1/B3/B4 rows corrected per P1-2/P2-1/P2-2: write probes NOT attempted (not 'expected refused'), effective evidence-repo write/admin grant UNRESOLVED (owner-view permissions block != token grant), evidence-repo write status = owner-accepted / not independently tested. Runner and all frozen scripts byte-identical to 132c92a6 (zero script changes in this rev; owner ruling (e) defers the runner sign/record-SHA-persistence change to a separate council-ruled proposal). The rev-19 and rev-20 rows below are history and stand as written. Draft text under re-pin-21 review — binding only on the council's 2/2 at the re-pin-21 pin.
 **rev-20.** Round-07 Wave-0 re-pin-19 returned 1/2: Grok ACCEPT at `82e13de52b0ebe9053d493764c73f11ee34b8255`; ChatGPT ACCEPT-WITH-CHANGES with two blocking P1s (P1-1: §3.6(g) must separate authenticated read from write and must not read an anonymous 401 as evidence; P1-2: the held credential's WRITE capability is UNPROVEN, so §3.7's "none held" is unsupported — deny must be established pre-cutover or the claim restated). Claude (advisor) carried the runner ACCEPT and independently flagged the same §3.7 gap, proposing the owner-side token settings page as the non-mutating discriminator. Post-pin read-only re-probes (ledger `DP-W0-post-pin-token-probe`, `DP-W0-perms-block-reprobe-stable`) returned a stable owner-view permissions block including push:true on both repos; the block's reading (account role vs token grant) is NOT established by any non-mutating probe; the evidence repo was never written with the credential. Owner ruling (d) then directed (verbatim): "proceed with the PAT you have with the current read-write scope. The risk is very minimal" — widening the accepted residual from read-only (ruling (b)) to read-AND-write-class GitHub access held by the container credential (write-class effectiveness is empirically demonstrated on the control repo by this session's own documented plumbing pushes; on the evidence repo it remains accepted-by-ruling, never exercised, provenance-guarded by §3.6(d) reconciliation). Amendments, protocol text only, zero script changes: §3.2 residual clause restated as an ACCEPTED READ+WRITE residual (P2-1: append-only provenance explicitly does NOT establish confidentiality); §3.6 leg (g) restated probe-and-record with ChatGPT's read/write outcome table and the anonymous-vs-authenticated 401 distinction, cross-referencing leg (d) as the forgery-detection path, incomplete inventory = FAILED (P2-2 inventory record format embedded); §3.7's "none held" replaced by the ruling-accurate statement; §3.1 inventory-scope clause re-pointed to §3.6(g) recording duty. D1/D2 remain disclosed per §6a. §3.8 slice byte-untouched (standing carry criterion). Draft text under re-pin-20 review — binding only on the council's 2/2 at the re-pin-20 pin.
 
 
@@ -413,7 +414,22 @@ the evidence-branch HEAD at close — committed to the PUBLIC toolstack repo
 (`workflows/m0-retention/`). Public-record permanence therefore rests on small digests
 plus pack hashes that survive any private-repo deletion, while bulk stdout/stderr stays
 private without pretending months-to-years of private history is a public anchor
-(ChatGPT re-pin-2, repair 6). The PUBLIC retention repository carries the SAME protection
+(ChatGPT re-pin-2, repair 6). **Anchor independence (rev-21; Claude re-pin-20 advisor
+finding + ChatGPT re-pin-20 P1-1).** The retention pack as written above is committed
+through the agent-accessible path and therefore cannot ANCHOR anything against the
+owner-accepted write-class residual (which holds admin on the public repo): a pack
+committed under that credential is rewritable by it. The wave-close anchor the council
+must actually rely on is therefore recorded OUTSIDE every credential in the §3.6(g)
+inventory, by the owner (no agent involvement): each wave close's evidence-branch HEAD
+SHA and retention-pack digest are written to an owner-held external record at wave
+close — GitHub Sigstore/Rekor publication of the pack commit where the owner's
+toolchain supports it (append-only, third-party-verified), and/or the owner's own
+offline ledger entry — and the council treats branch content as unanchored until the
+anchor for that wave exists outside the residual's reach. Where neither external
+recording was made, the protocol must state that branch provenance for that wave is
+consistency-checked only (internal history + diff-to-journal mapping), NOT anchored,
+and must not claim forgery-resistance for it (Claude re-pin-20: no non-PAT-writable
+reference channel exists otherwise). The PUBLIC retention repository carries the SAME protection
 contract as the private one (rev-5; ChatGPT re-pin-3 repair 5): force-push and branch
 deletion disabled, each wave's pack commit pinned by digest in that wave's evidence pack,
 and the council independently retrieves the pack and verifies pack digest +
@@ -428,7 +444,10 @@ on capture completeness, all seven of the following are executed and committed (
 captured; (b) the Hermes identity probes the docker socket — must be permission-denied;
 (c) an out-of-plan request to the broker — must produce a refusal record; (d) a
 broker-authored evidence commit — the council fetches the evidence repo raw URL and
-verifies the commit author and payload directly; (e) the broker's signed-plan gate — the
+verifies the commit author and payload directly; AND the full
+branch-history reconciliation of §3.6(d') below — enumerating every commit added to
+the evidence branch since the last council-accepted checkpoint, not only commits
+whose author metadata appears to be the broker; (e) the broker's signed-plan gate — the
 council fetches `workflows/m0-plans/open.json` + `open.json.sig` raw, runs
 `ssh-keygen -Y verify` itself against the owner's pinned key, and confirms a tampered
 variant is refused (the test suite's P0-2 is the reproducible sim of this); (f) the
@@ -452,7 +471,39 @@ regression test P0-11e) — an incomplete verification is a failed verification.
 | credential-authenticated push/write (evidence repo) | NOT attempted by any party — no write or write-adjacent probe is executed in Wave 0 | if a write authorization or a non-broker evidence-branch commit is ever OBSERVED (via §3.6(d) fetch), it is a provenance anomaly: reconciled and surfaced; FAILED gate if it lacks a broker-journal match |
 | broker deploy-key write | successful broker-authored commit | covered by leg (d) independent council fetch; leg (g) cross-references (d) — deploy-key success is never evidence about any other credential's scope |
 
-Ruling (d) (owner directive, verbatim: "proceed with the PAT you have with the current read-write scope. The risk is very minimal") WITHDRAWS rev-19's demand that write capability be established absent: under ruling (d) it is an owner-accepted residual, so leg (g) records rather than refuses. The anti-bypass property moves to §3.6(d): the council independently fetches the evidence branch and reconciles every broker-authored commit against the broker journal, so a write made through any other credential lacks a journal match and surfaces as an anomaly regardless of the accepted capability. Any read or write authorization via a credential ABSENT from this leg's record is a failed verification — a credential that IS in the record showing its recorded accepted access is the disclosed residual itself, not a bypass. This leg exists because §3.1's inventory is SSH-shaped and would otherwise pass while a held github.com credential outlived the cutover unmentioned.
+Ruling (d) (owner directive, verbatim: "proceed with the PAT you have with the current read-write scope. The risk is very minimal") WITHDRAWS rev-19's demand that write capability be established absent: under ruling (d) it is an owner-accepted residual, so leg (g) records rather than refuses. The anti-bypass property moves to §3.6(d)/(d'): the council independently fetches the evidence branch, enumerates EVERY commit added since the last council-accepted checkpoint, and reconciles each commit's SHA and per-file content against the broker journal under the §3.6(d') procedure, verified against the §3.5 anchor — so a write made through any other credential, however its author metadata is dressed, lacks a journal-and-anchor match and surfaces as a FAILED gate regardless of the accepted capability. Until §3.6(d') and the §3.5 anchor are both executed at a wave close, this property is UNPROVEN by construction (Claude re-pin-20 advisor finding), and no evidence row from that wave binds. Any read or write authorization via a credential ABSENT from this leg's record is a failed verification — a credential that IS in the record showing its recorded accepted access is the disclosed residual itself, not a bypass. This leg exists because §3.1's inventory is SSH-shaped and would otherwise pass while a held github.com credential outlived the cutover unmentioned.
+**3.6(d') — Full branch-history reconciliation (rev-21; ChatGPT re-pin-20 P1-1;
+owner ruling (e) — protocol-only).** The anti-bypass property is proven ONLY by the
+following procedure, executed by the council at each wave close and at cutover
+verification. Checking that broker-authored commits exist and match is NOT sufficient:
+author and committer metadata are plain text any write-capable credential can set, so
+the procedure must account for EVERY commit in the interval.
+1. **Checkpoint.** The starting point is the last evidence-branch HEAD the council
+   independently fetched and ACCEPTED in a prior vote record (for the first run: the
+   HEAD recorded at cutover verification). A checkpoint the council has not itself
+   fetched and accepted is not a checkpoint.
+2. **Enumerate the whole interval.** Fetch the evidence branch directly (raw/HTTPS
+   git fetch, not through Hermes) and list EVERY commit with
+   `git rev-list <checkpoint>..<wave-close HEAD>` — not a filtered or author-selected
+   subset. `git merge-base --is-ancestor <checkpoint> <HEAD>` must succeed: a history
+   where the checkpoint is not an ancestor (rewritten or grafted branch) is itself a
+   gate FAILURE, not merely an anomaly.
+3. **Reconcile each commit.** For every commit in the interval: its SHA, author
+   metadata, and the exact per-file diff must map to broker journal content — the
+   record IDs its diff touches (`records/<id>.json`, `refusals/<id>.json`), each
+   record's request/argv/timestamps/exit-code/plan-digest, and the wave manifest. A
+   commit may be accepted as broker-published ONLY on this content mapping; author
+   metadata reading `m0broker` proves nothing on its own and never closes a mismatch.
+4. **Fail loud.** Any unmatched commit, unexplained changed file, record present in
+   the journal but absent from the branch (or vice versa), or gap in history is a
+   FAILED gate — surfaced to the owner, never waived by metadata appearance.
+5. **Reference-channel requirement.** The journal data supporting step 3 must reach
+   the council through a channel the accepted write-class residual cannot rewrite AFTER
+   the fact: the §3.5 wave-close anchor (§3.5 as amended rev-21) is the pinned
+   reference. The council verifies the wave-close evidence HEAD against that anchor
+   BEFORE trusting branch content, so a branch rewritten under the residual is caught
+   by anchor mismatch even where every commit's author metadata was forged.
+
 Until all seven are verified, capture
 completeness is UNPROVEN and no evidence row binds. A failure here is never repaired by
 weakening the test: it returns the project to pre-cutover state and a protocol rev.
