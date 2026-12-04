@@ -1,11 +1,18 @@
 # PROPOSAL v3 — broker publication-SHA persistence, journal export, wave-close signing (v2 re-anchoring accepted by Claude re-pin-22; v3 = Claude's two content fixes A4-commit-attribution + A3-rotation, adopted verbatim)
 
-Status: **PROPOSAL ONLY. Not applied.** Zero script changes exist in this branch: all
-five frozen scripts (`scripts/m0-broker-runner.py`, `scripts/m0-broker-setup.sh`,
-`scripts/m0-broker-revoke-keys.sh`, `scripts/qa/test_broker_p0.py`,
-`scripts/qa/gates_v13.py`) are byte-identical to `132c92a6` at this pin. If adopted,
-EVERY carrier loses byte-identity to `132c92a6` and a NEW code pin + fresh 2/2 vote is
-required before any cutover act.
+Status: **PARTIALLY ADOPTED (rev-24), PARTIALLY PROPOSAL ONLY.** Per owner ruling of
+2026-12-04 (ledger `DP-W0-rev24-owner-rulings`, closing ChatGPT re-pin-23 P1-2), **A2
+(journal export) IS ADOPTED and IMPLEMENTED at rev-24**: the runner gains the read-mostly
+`export-wave` subcommand (durable-state export, manifest + SHA-256/count/span, NO push,
+NO key access) and the test suite gains P0-45; `scripts/m0-broker-runner.py` and
+`scripts/qa/test_broker_p0.py` are consequently CHANGED BY RULING and are NO LONGER
+byte-identical to `132c92a6` at the rev-24 pin (§3.5 change allow-list). The remaining
+items — A1 (publication-SHA persistence), A3 (wave-close signing + key-registry
+rotation/revocation), A4 (publication-SHA attribution) — remain **PROPOSAL ONLY, not
+applied**: `scripts/m0-broker-setup.sh`, `scripts/m0-broker-revoke-keys.sh` and
+`scripts/qa/gates_v13.py` stay byte-identical to `132c92a6`, the runner performs NO
+signing and NO export-side publication, and any future adoption of A1/A3/A4 requires its
+own council ruling, a NEW code pin, and a fresh 2/2 vote before any cutover act.
 
 ## What happened to v1
 v1 was **REJECTED as drafted by Claude (advisor) at re-pin-21, and the rejection was

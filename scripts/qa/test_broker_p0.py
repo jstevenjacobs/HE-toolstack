@@ -122,6 +122,12 @@ generator, never asserted from this file (ChatGPT re-pin-7 P1-2). Checks:
                                   unverifiable in non-root CI (disclosed,
                                   not faked)
                                   (ChatGPT re-pin-16 P1; rev-18)
+  P0-45a–h export-wave (rev-24, owner ruling A2 adopted): happy path bundles
+                                  interval journal + manifest digest honesty;
+                                  empty interval, reversed range, durable-vs-
+                                  branch byte divergence, missing record, out
+                                  inside either store, and missing --export-out
+                                  ALL refuse exit 2 with NO artifact written
 Usage: python3 scripts/qa/test_broker_p0.py
 """
 import hashlib
@@ -296,6 +302,108 @@ def check(name, cond, detail=""):
 def skip(name, why):
     print("SKIP  " + name + f"   ({why})")
     SKIPS.append(name)
+
+
+
+def scenario_export_wave(check):
+    """P0-45 (rev-24, owner ruling 2026-12-04 A2 adopted): --export-wave.
+    Self-contained git fixture: two commits touching the evidence journal +
+    one non-evidence path, matching durable store, then the full fail-closed
+    matrix. No plan signing or keys needed — export is read+hash only."""
+    tmp = Path(tempfile.mkdtemp(prefix="p0-45-"))
+    repo, state, out = tmp / "repo", tmp / "state", tmp / "out"
+    try:
+        (repo / "workflows" / "m0-evidence" / "records").mkdir(parents=True)
+        (repo / "workflows" / "m0-evidence" / "refusals").mkdir(parents=True)
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+        def gcommit(*args):
+            return subprocess.run(("git", "-C", str(repo)) + args, capture_output=True,
+                                  text=True, env=env, check=True).stdout.strip()
+        subprocess.run(("git", "init", "-q", "-b", "main", str(repo)), check=True, env=env)
+        (repo / "workflows" / "m0-evidence" / "records" / "r1.json").write_text(
+            json.dumps({"id": "r1", "kind": "record"}) + "\n")
+        gcommit("add", "-A"); gcommit("commit", "-qm", "c1")
+        ck = gcommit("rev-parse", "HEAD")
+        (repo / "workflows" / "m0-evidence" / "records" / "r2.json").write_text(
+            json.dumps({"id": "r2", "kind": "record"}) + "\n")
+        (repo / "workflows" / "m0-evidence" / "refusals" / "q1.json").write_text(
+            json.dumps({"id": "q1", "kind": "refusal"}) + "\n")
+        (repo / "other.txt").write_text("new\n")
+        gcommit("add", "-A"); gcommit("commit", "-qm", "c2")
+        hd = gcommit("rev-parse", "HEAD")
+        (state / "records").mkdir(parents=True); (state / "refusals").mkdir()
+        for f in (repo / "workflows" / "m0-evidence" / "records").glob("*.json"):
+            shutil.copy(f, state / "records" / f.name)
+        for f in (repo / "workflows" / "m0-evidence" / "refusals").glob("*.json"):
+            shutil.copy(f, state / "refusals" / f.name)
+
+        def run_export(ckv, hdv, outdir):
+            return subprocess.run(
+                (sys.executable, str(RUNNER), "--repo", str(repo),
+                 "--state-dir", str(state), "--export-wave", ckv, hdv,
+                 "--export-out", str(outdir)),
+                capture_output=True, text=True)
+
+        # -- T1 happy path: bundle + manifest, digest honest, members exact --
+        out.mkdir()
+        r = run_export(ck, hd, out)
+        tars = sorted(out.glob("wave-export-*.tar.xz"))
+        mans = sorted(out.glob("wave-manifest-*.json"))
+        ok_t1, why = False, ""
+        if r.returncode == 0 and len(tars) == 1 and len(mans) == 1:
+            import tarfile
+            with tarfile.open(tars[0]) as tf:
+                names = tf.getnames()
+                idx = json.load(tf.extractfile("export-index.json"))
+            man = json.loads(mans[0].read_text())
+            digest = hashlib.sha256(tars[0].read_bytes()).hexdigest()
+            ok_t1 = ("journal/records/r2.json" in names
+                     and "journal/refusals/q1.json" in names
+                     and "interval/" in " ".join(names)
+                     and idx["record_count"] == 1 and idx["refusal_count"] == 1
+                     and idx["span"]["commit_count"] == 1
+                     and man["export_sha256"] == digest
+                     and man["record_count"] == 1)
+            why = f"rc={r.returncode} names={names} idx={idx.get('record_count')}/{idx.get('refusal_count')} digest_match={man.get('export_sha256') == digest}"
+        else:
+            why = f"rc={r.returncode} out={r.stdout[-200:]}{r.stderr[-200:]}"
+        check("P0-45a export happy path: bundle carries the interval's journal "
+              "members from the DURABLE store + export-index + manifest whose "
+              "SHA-256 equals the tar's bytes (rev-24 A2)", ok_t1, why)
+
+        def refused(label, ckv, hdv, outdir, needle):
+            od = Path(outdir)
+            od.mkdir(parents=True, exist_ok=True)
+            r2 = run_export(ckv, hdv, od)
+            wrote = any(od.iterdir())
+            check(f"P0-45 {label}: {needle}",
+                  r2.returncode == 2 and not wrote
+                  and needle in (r2.stdout + r2.stderr),
+                  f"rc={r2.returncode} wrote={wrote} out={(r2.stdout + r2.stderr)[-160:]}")
+            return r2
+
+        # -- fail-closed matrix: no artifact on ANY refusal --
+        refused("empty", ck, ck, tmp / "x1", "EMPTY interval")
+        refused("reversed", hd, ck, tmp / "x2", "NOT an ancestor")
+        diverged = state / "records" / "r2.json"
+        diverged.write_text("tampered\n")
+        refused("divergent", ck, hd, tmp / "x3", "BYTE DIVERGENCE")
+        diverged.write_text(json.dumps({"id": "r2", "kind": "record"}) + "\n")
+        r2b = state / "records" / "r2.json"; r2b.unlink()
+        refused("missing", ck, hd, tmp / "x4", "MISSING")
+        shutil.copy(repo / "workflows" / "m0-evidence" / "records" / "r2.json", r2b)
+        refused("inside-state", ck, hd, state / "sub", "lies INSIDE")
+        refused("inside-repo", ck, hd, repo / "sub", "lies INSIDE")
+        r5 = subprocess.run((sys.executable, str(RUNNER), "--repo", str(repo),
+                             "--state-dir", str(state), "--export-wave", ck, hd),
+                            capture_output=True, text=True)
+        check("P0-45 no-silent-cwd: --export-wave WITHOUT --export-out refuses",
+              r5.returncode == 2 and "--export-out is required" in r5.stdout,
+              f"rc={r5.returncode} out={r5.stdout[-160:]}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main():
@@ -2689,6 +2797,7 @@ def main():
               f"r17e3={str(r17e3)[:200]} "
               f"state={(state / 'state' / 'r17e3.json').read_text() if (state / 'state' / 'r17e3.json').exists() else None}")
 
+    scenario_export_wave(check)
     shutil.rmtree(MIRRORROOT, ignore_errors=True)
     print("FAILS:", FAILS or "none", "| SKIPS:", SKIPS or "none")
     # rev-10: skips count against a clean run — council evidence requires every

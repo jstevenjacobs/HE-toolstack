@@ -1,0 +1,176 @@
+PASS  P0-1a unsigned plan -> no execution; request stays PENDING (never terminal)
+PASS  P0-1b later owner signature runs the SAME id (unsigned plan blacklists nobody)
+PASS  P0-2 tampered plan -> no execution
+PASS  P0-2b tampered plan -> PENDING, zero disposition written
+PASS  P0-2c tamper superseded by re-sign -> the queued id still runs
+PASS  P0-3 in-plan executes; full capture fields
+PASS  P0-4 out-of-plan refused, never executed
+PASS  P0-5 records+refusals pushed to remote
+PASS  P0-5b pushed diff contains record files
+PASS  P0-6 executed request never re-executes across restarts
+PASS  P0-7a failed-push evidence retried WITHOUT re-execution
+PASS  P0-7b delayed evidence eventually published to remote
+PASS  P0-8a 'started' + no record -> UNPROVEN refusal
+PASS  P0-8b uncertain execution NEVER re-executes (counter file untouched)
+PASS  P0-8c conflicting line under an already-disposed 'started' id -> ID-COLLISION (not UNPROVEN), original line-hash cited in the refusal
+PASS  P0-9 malformed/id-less lines -> refusal records (no silent drop)
+PASS  P0-9b undecodable queue byte -> that line refused on record, the NEXT line still executes (pass survives)
+PASS  P0-9c empty-argv plan entry -> plan unverifiable: PENDING, no exec, no crash (rc=0, pass completed)
+PASS  P0-9c2 corrected signature then executes the same id
+PASS  P0-9d valid-JSON list plan -> PENDING, no crash, no exec
+PASS  P0-10 --once = exactly one counted cycle, exit 0
+PASS  P0-11a revoke is SELECTIVE (Hermes keys gone, owner key kept)
+PASS  P0-11b consolidated EXPECTED=/OBSERVED= verification record, inventory complete
+PASS  P0-11b2 declared-but-absent recovery key FAILS verification (exit non-zero)
+PASS  P0-11c refuses to run without declared recovery path
+PASS  P0-11d removed recovery:<fpr> form is REFUSED (never implicit local-console)
+PASS  P0-11e missing M0_INVENTORY fails CLOSED (rev-6 WARN+proceed removed)
+PASS  P0-12a durable_write fsyncs file AND parent dir (>=2 calls)
+PASS  P0-12b durable_write real write is atomic + correct
+PASS  P0-12c first nested write fsyncs file + full new-directory chain
+PASS  P0-13a reused id + different content -> explicit ID-COLLISION refusal
+PASS  P0-13b colliding argv NEVER executes; original disposition stands
+PASS  P0-13c collision BEFORE started-branch (ID-COLLISION, never UNPROVEN)
+PASS  P0-13d original 'started' state survives the collision untouched
+PASS  P0-14a post-sign artifact swap -> ARTIFACT-MISMATCH refusal, nothing ran
+PASS  P0-14b refusal preserves observed vs pinned digests
+PASS  P0-15 budget survives fresh request ids (per-command key: argv+artifacts+max_runs)
+PASS  P0-16a plan absent -> request stays PENDING, no disposition, no exec
+PASS  P0-16b later owner signature authorizes the SAME id (absence != blacklist)
+PASS  P0-17a spawn OSError -> definite record (spawn_succeeded=false, never ran)
+PASS  P0-17b definite spawn failure never becomes UNPROVEN after restart
+[m0-broker 2026-12-04T17:31:13.149270+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:13.149398+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror17/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:13.183383+00:00] SPAWN-FAILED r17c: injected non-OSError at spawn
+[m0-broker 2026-12-04T17:31:13.231226+00:00] published 1 dispositions (durable, confirmed push)
+PASS  P0-17c non-OSError at spawn -> definite SPAWN-FAILED, spawn_succeeded=false, never 'started', never executed
+PASS  P0-17d invalid-UTF8 output -> recorded EXECUTED (spawn_succeeded=true), lossy decode, never 'never executed'
+PASS  P0-17d2 executed bad-UTF8 command never re-executes across restart
+PASS  P0-17d3 post-decode-failure execution consumed the budget (BUDGET-EXHAUSTED under fresh id, second run refused)
+PASS  P0-18a definite completion record + 'started' -> RECOVERED, never UNPROVEN
+PASS  P0-18b recovered definite outcome never RE-EXECUTES the command
+PASS  P0-18c started + spawn_succeeded=false record -> RECOVERED definite, never UNPROVEN
+PASS  P0-18c2 crash-window spawn failure never re-executes
+PASS  P0-19a corrupt budget file -> BUDGET-STATE-CORRUPT HELD (no disposition, no state file, zero exec)
+PASS  P0-19b owner removed corrupt file -> SAME request id r19 runs again (hold is not terminal)
+PASS  P0-20a first execution runs the command
+PASS  P0-20b usage counter wiped -> durable-record history preserves budget (BUDGET-EXHAUSTED under fresh id, no second execution)
+PASS  P0-20c spawn_succeeded=false record consumed no budget (fresh-id same argv reaches spawn again, never BUDGET-EXHAUSTED)
+PASS  P0-20d usage JSON '[]' (wrong shape) -> BUDGET-STATE-CORRUPT held, no crash, no exec, no disposition
+PASS  P0-20e corrupt execution-history record -> BUDGET-STATE-CORRUPT held fail-closed (never silently skipped), no exec, no disposition
+PASS  P0-20e2 owner removed corrupt record -> SAME request id r20e runs again (hold is not terminal)
+PASS  P0-20f corrupt request-state file -> LEDGER-STATE-CORRUPT held, never re-executed, other requests still run
+PASS  P0-20g valid-JSON non-object state file -> LEDGER-STATE-CORRUPT held, pass survives, marker NOT touched, state file untouched
+PASS  P0-20h unreadable state file (OSError) -> LEDGER-STATE-CORRUPT held, never treated as unseen, nothing executed
+PASS  P0-9e signed plan with invalid UTF-8 -> pass survives, request PENDING, no traceback, nothing executed
+[m0-broker 2026-12-04T17:31:16.877623+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:16.877717+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror17e/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:16.907777+00:00] EXECUTED r17e exit=None
+[m0-broker 2026-12-04T17:31:16.908000+00:00] PENDING-SKIP r20h: state is list, not an object (held via load)
+[m0-broker 2026-12-04T17:31:16.943841+00:00] published 1 dispositions (durable, confirmed push)
+PASS  P0-17e timeout whose kill() itself raises -> durable POST-SPAWN record with TIMEOUT + cleanup failure, spawn_succeeded true
+PASS  P0-17e2 budget consumed despite timeout-cleanup failure; same signed command BUDGET-EXHAUSTED for a fresh id
+[m0-broker 2026-12-04T17:31:17.276050+00:00] EXECUTED r17e2b exit=0
+[m0-broker 2026-12-04T17:31:17.276278+00:00] PENDING-SKIP r20h: state is list, not an object (held via load)
+[m0-broker 2026-12-04T17:31:17.311065+00:00] published 1 dispositions (durable, confirmed push)
+PASS  P0-17e2b bump_usage EXECUTES during a real spawn + counter increments (mechanical delta, not inferred from a budget refusal)
+[m0-broker 2026-12-04T17:31:17.458686+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:17.458813+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror22/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:17.491711+00:00] ACCOUNTING-HALT r22: budget counter write failed (OSError: ENOSPC simulated: usage counter write failed) — child RAN; durable record written (history preserves the budget for fresh ids), state executed; halt marker written, publication withheld, exit 4; OWNER: repair the counter or rely on record-history accounting, then remove the marker (§3.3 rev-10)
+[m0-broker 2026-12-04T17:31:17.491731+00:00] PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 4 (no auto-restart; owner recovery required)
+PASS  P0-22a budget-counter write failure post-spawn -> pass halts (exit 4), publication withheld, completion record STILL durable (second ledger)
+[m0-broker 2026-12-04T17:31:17.546159+00:00] ACCOUNTING-HALT: durable marker present (+ mirror); this pass dispatches NOTHING — owner must repair the ledger, confirm the affected child outcome, and remove the marker to re-authorize (§3.3 rev-12). exit 4 (RestartPreventExitStatus — no auto-restart)
+PASS  P0-22b durable accounting-halt marker blocks ALL dispatch on a LATER pass (daemon retry cannot walk past the halt)
+[m0-broker 2026-12-04T17:31:17.710004+00:00] REFUSED r22c: BUDGET-EXHAUSTED: this signed command has already been executed 1/1 authorized time(s) (budget keyed per command: argv+artifacts+max_runs, not request id)
+[m0-broker 2026-12-04T17:31:17.750160+00:00] published 2 dispositions (durable, confirmed push)
+PASS  P0-22c after owner clears the marker + repairs the counter, the surviving record exhausts budget for a FRESH id (no free retry)
+[m0-broker 2026-12-04T17:31:17.896590+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:17.896690+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror22d/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:17.926257+00:00] ACCOUNTING-HALT r22d: durable completion record write failed (OSError: EROFS simulated: record write failed) — child RAN, budget consumed; state held 'started' (restart -> UNPROVEN), durable halt marker written (in-process latch set if that write failed), pass halted, publication withheld, exit 4; OWNER MUST repair the ledger and remove the marker
+[m0-broker 2026-12-04T17:31:17.926275+00:00] PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 4 (no auto-restart; owner recovery required)
+PASS  P0-22d completion-record write failure post-spawn -> same halt, marker written, publication withheld (no executed-without-record state)
+[m0-broker 2026-12-04T17:31:18.071035+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:18.071134+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror22e/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:18.097766+00:00] REFUSED r22e: UNPROVEN: execution was started before a broker restart and its outcome is uncertain; re-execution requires a separate explicit owner recovery decision (§3.3 rev-5)
+[m0-broker 2026-12-04T17:31:18.135878+00:00] published 1 dispositions (durable, confirmed push)
+PASS  P0-22e bad-byte completion record over a valid 'started' state -> no crash; conservative UNPROVEN refusal, child NOT re-executed
+PASS  P0-23 undecodable (non-UTF-8) state/usage/record FILES -> same integrity HOLDS as corrupt JSON at every read site, pass completes, corrupt bytes untouched, nothing executed
+[m0-broker 2026-12-04T17:31:18.478176+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:18.478269+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror24/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:18.511996+00:00] EXECUTED r24 exit=None
+[m0-broker 2026-12-04T17:31:18.547635+00:00] published 1 dispositions (durable, confirmed push)
+PASS  P0-24 generic post-spawn failure KILLS and REAPS the child (no live orphan — pid verified GONE via signal 0/ESRCH) and records POST-SPAWN-UNCERTAIN with budget consumed
+[m0-broker 2026-12-04T17:31:18.688092+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:18.688179+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror22f/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:18.717333+00:00] ACCOUNTING-HALT-MARKER-FAILED (OSError: ENOSPC simulated: halt-marker write failed) — in-process latch SET (this process dispatches nothing further; daemon exits immediately, no retry). A restart cannot be proven blocked: no durable record of the run exists. OWNER: before restarting the broker, check the side effects of the logged command (request_id=r22f1 use_key=bcf1021e362c9c43fb4e653ac2634b4bcfba6d12cd7076ea0e9462430ff483ed argv=['touch', '/opt/data/cache/scratch/tmp4n5d5ow7/marker22f1']) — it may have executed with no durable record
+[m0-broker 2026-12-04T17:31:18.717356+00:00] ACCOUNTING-HALT r22f1: budget counter write failed (OSError: ENOSPC: counter) — child RAN; durable record written (history preserves the budget for fresh ids), state executed; halt marker written, publication withheld, exit 4; OWNER: repair the counter or rely on record-history accounting, then remove the marker (§3.3 rev-10)
+[m0-broker 2026-12-04T17:31:18.717362+00:00] PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 4 (no auto-restart; owner recovery required)
+[m0-broker 2026-12-04T17:31:18.772409+00:00] ACCOUNTING-HALT: in-process latch set; this pass dispatches NOTHING — owner must repair the ledger, confirm the affected child outcome, and remove the marker to re-authorize (§3.3 rev-12). exit 4 (RestartPreventExitStatus — no auto-restart)
+PASS  P0-22f counter-write failure + halt-marker WRITE failure (record write succeeds, no mirror configured for THIS leg) sets the in-process latch: a SECOND pass in the SAME process, fresh request id, dispatches NOTHING (no durable record of the first run exists)
+[m0-broker 2026-12-04T17:31:18.908994+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:18.909094+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror22g/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:18.932197+00:00] ACCOUNTING-HALT-MARKER-FAILED (OSError: ENOSPC simulated: correlated state-root failure) — in-process latch SET (this process dispatches nothing further; daemon exits immediately, no retry). A restart cannot be proven blocked: no durable record of the run exists. OWNER: before restarting the broker, check the side effects of the logged command (request_id=r22g use_key=5a1dd43e4016ee63c89a19d745767da215b6ee553eb7224096cee3b0c330dcf2 argv=['touch', '/opt/data/cache/scratch/tmp4n5d5ow7/marker22g']) — it may have executed with no durable record
+[m0-broker 2026-12-04T17:31:18.932215+00:00] ACCOUNTING-HALT r22g: durable completion record write failed (OSError: ENOSPC simulated: correlated state-root failure) — child RAN, budget consumed; state held 'started' (restart -> UNPROVEN), durable halt marker written (in-process latch set if that write failed), pass halted, publication withheld, exit 4; OWNER MUST repair the ledger and remove the marker
+[m0-broker 2026-12-04T17:31:18.932222+00:00] PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 4 (no auto-restart; owner recovery required)
+PASS  P0-22g correlated counter+record+PRIMARY-marker failure: the independent MIRROR marker lands (recording use_key/argv of the command that RAN) and a FRESH process with a fresh request id refuses dispatch at the mirror
+PASS  P0-22g FRESH runner process refuses ALL dispatch on the mirror marker alone (state root has NO marker), daemon exits rc 4 (RestartPreventExitStatus — NO auto-restart), nothing executes
+PASS  P0-22g owner clears the mirror marker -> daemon resumes and the queued fresh-id request executes exactly once
+[m0-broker 2026-12-04T17:31:19.269062+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:19.269227+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror22r/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:19.293581+00:00] ACCOUNTING-HALT-MARKER-FAILED (OSError: ENOSPC simulated: ALL durable stores failing) — in-process latch SET (this process dispatches nothing further; daemon exits immediately, no retry). A restart cannot be proven blocked: no durable record of the run exists. OWNER: before restarting the broker, check the side effects of the logged command (request_id=r22r use_key=0fbc6ce45da77183d3821cefc44f8419777a708cd1c07fc40eac4bff38960a59 argv=['touch', '/opt/data/cache/scratch/tmp4n5d5ow7/marker22residual']) — it may have executed with no durable record
+[m0-broker 2026-12-04T17:31:19.293619+00:00] ACCOUNTING-HALT r22r: durable completion record write failed (OSError: ENOSPC simulated: ALL durable stores failing) — child RAN, budget consumed; state held 'started' (restart -> UNPROVEN), durable halt marker written (in-process latch set if that write failed), pass halted, publication withheld, exit 4; OWNER MUST repair the ledger and remove the marker
+[m0-broker 2026-12-04T17:31:19.293625+00:00] PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 4 (no auto-restart; owner recovery required)
+[m0-broker 2026-12-04T17:31:19.454278+00:00] ACCOUNTING-HALT: in-process latch set; this pass dispatches NOTHING — owner must repair the ledger, confirm the affected child outcome, and remove the marker to re-authorize (§3.3 rev-12). exit 4 (RestartPreventExitStatus — no auto-restart)
+PASS  P0-22g2 total-durable-failure residual: with counter+record+marker+mirror ALL failing, nothing durable survives — the latch still blocks every later pass IN THIS PROCESS (fresh id refused, exit 4). THIS leg is the same-process latch only: the fresh-process cross-restart case is P0-22k (rc-4 no auto-restart + mirror-provisioned stop). §3.3 rev-12 states the residual precisely and the loud log names use_key/argv for accounting
+[m0-broker 2026-12-04T17:31:19.598065+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:19.598160+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0p0-mir-98823/mirror22h/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:19.642909+00:00] ACCOUNTING-HALT r22h: state save failed (OSError: ENOSPC simulated: state save failed) — record durable, halt marker written, pass halted, exit 4
+[m0-broker 2026-12-04T17:31:19.642929+00:00] PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 4 (no auto-restart; owner recovery required)
+PASS  P0-22h state-SAVE failure after a durable record -> same halt: exit 4 (rev-12 rc split), marker durable, publication withheld, record kept (third accounting site covered — ChatGPT re-pin-9 nb 4)
+PASS  P0-22i pre-spawn started-save failure: NO dispatch for that request (child never created, zero side effects), pass CONTINUES and executes the next request — no crash loop (Claude nb 3)
+[m0-broker 2026-12-04T17:31:20.092683+00:00] published 1 dispositions (durable, confirmed push)
+PASS  P0-22j unreadable evidence file in the publish loop: pass does NOT crash, record stays NOT-published with a loud PUBLISH-COPY-FAILED line and exit 3 = publication pending, the NEXT pass completes the copy and publishes (Claude nb 2)
+[m0-broker 2026-12-04T17:31:20.236744+00:00] DEV-MODE: --dev-allow-unprovisioned-identity selected — first-contact bootstrap sentinel permitted. NOT valid in production (rev-16 explicit test/dev mechanism, never accidental)
+[m0-broker 2026-12-04T17:31:20.236843+00:00] MIRROR-SENTINEL-PROVISIONED at /dev/shm/m0-crossfs-komfpb4t/mirror/.m0-mirror-independent (first contact, no expected identity configured)
+[m0-broker 2026-12-04T17:31:20.261446+00:00] ACCOUNTING-HALT-MARKER-FAILED (OSError: ENOSPC simulated: state root full) — in-process latch SET (this process dispatches nothing further; daemon exits immediately, no retry). A restart cannot be proven blocked: no durable record of the run exists. OWNER: before restarting the broker, check the side effects of the logged command (request_id=r22k use_key=29a6e85f5d8b811fca14afeefde82ebb97f0056a267f19795747f47e73def54a argv=['touch', '/opt/data/cache/scratch/tmp4n5d5ow7/marker22k']) — it may have executed with no durable record
+[m0-broker 2026-12-04T17:31:20.261508+00:00] ACCOUNTING-HALT r22k: durable completion record write failed (OSError: ENOSPC simulated: state root full) — child RAN, budget consumed; state held 'started' (restart -> UNPROVEN), durable halt marker written (in-process latch set if that write failed), pass halted, publication withheld, exit 4; OWNER MUST repair the ledger and remove the marker
+[m0-broker 2026-12-04T17:31:20.261518+00:00] PUBLISH-HELD: accounting halt this pass — evidence withheld, exit 4 (no auto-restart; owner recovery required)
+[m0-broker 2026-12-04T17:31:20.273315+00:00] ACCOUNTING-HALT: durable marker present (+ mirror); this pass dispatches NOTHING — owner must repair the ledger, confirm the affected child outcome, and remove the marker to re-authorize (§3.3 rev-12). exit 4 (RestartPreventExitStatus — no auto-restart)
+PASS  P0-22k fresh-process cross-restart stop (ChatGPT re-pin-10 P0): state-root-unwritable scenario — counter+record+primary marker all fail, mirror (provisioned, separate fs) lands; same-process pass blocked rc 4; latch reset (restart simulated) and a FRESH runner PROCESS refuses the queue rc 4 with zero dispatch on the mirror alone; owner clears mirror -> fresh process dispatches normally (exit 0, fresh child ran); setup unit sets RestartPreventExitStatus=4 so systemd does not auto-restart past rc 4
+PASS  P0-22l --verify refuses a deployment without an INDEPENDENT halt mirror: unconfigured, equal-to-state-dir, and same-st_dev mirror each FAIL verification (exit 1, loud named reason); a separate-filesystem mirror verifies OK (exit 0) — §3.3's cross-restart stop is a provisioning requirement, not an owner option
+PASS  P0-22m halt-mirror read failure (Path.exists raising OSError on a stale mount) is treated as a halt: loud MIRROR-READ-FAILED line, rc 4, nothing dispatched, no crash (Claude nb: fail closed)
+PASS  P0-22n rev-13 start-time gate: a fresh process with the mirror UNCONFIGURED or EQUAL to the state root refuses the pass rc 4 (MIRROR-CONFIG-UNPROVISIONED, zero decision lines, child never runs); the same queue dispatches normally once a distinct mirror is configured (ChatGPT re-pin-11 repair 2 / Claude blocking)
+PASS  P0-22o rev-13 repair 4: primary halt-marker read raising OSError is fail-closed — loud PRIMARY-MARKER-READ-FAILED, ACCOUNTING-HALT names 'primary marker unreadable', rc 4, nothing dispatched, and the read-error condition is RECORDED on the mirror (primary_marker_read_failed=true — the unknown primary cannot be annotated, the mirror is this stop's only durable copy)
+PASS  P0-22p rev-13 repair 3: accounting-halt MIRROR-write failure after a primary success is an explicitly RECORDED recovery condition — the primary marker carries mirror_write_failed=true + mirror_write_error, ACCOUNTING-HALT-MIRROR-FAILED is logged loud; and the residual is HONESTLY BOUNDED (proven, not asserted): the record lives in the primary marker, so after a LATER state-root loss with an empty mirror a fresh process DOES dispatch — exactly the single-point sequence §3.3 rev-13 names, and nothing broader
+PASS  P0-22q rev-14 control: a fresh process provisions the independence sentinel ON THE INDEPENDENT filesystem and dispatches normally — the per-pass gate is not a permanent stop and provisioning persists across processes
+PASS  P0-22q cases (a)+(d): direct --once bypassing systemd with a SAME-FILESYSTEM mirror in a different directory halts rc 4 (MIRROR-NOT-INDEPENDENT), zero decision lines, child never runs — provision-then-compare catches the first-contact write
+PASS  P0-22q cases (b)+(c): a fresh process whose mirror sentinel resolves on the STATE filesystem (lost mount / stale sentinel) halts rc 4 on the sentinel stat itself — MIRROR-NOT-INDEPENDENT, zero dispatch
+PASS  P0-22q restore: with the independent mirror configured again the SAME pending queue (r22q2, r22q3) dispatches exactly once each — the per-pass halt is a fail-closed gate, not a permanent stop
+PASS  P0-22r rev-15 expected identity: token-matched mirror dispatches (s1); the provisioned volume replaced by an EMPTY dir on a different fs (st_dev asserted != state root) halts rc 4 with NO re-provisioning on it (s2), --verify fails on the same state (s2v); a substituted fs with a FOREIGN-token sentinel halts rc 4 (s3); restoring the provisioned mirror lets a fresh pass complete rc 0 with the executed request idempotently never re-run (s4)
+PASS  P0-22u rev-16 production-mode: flagless --once with NO identity anywhere halts rc 4 MIRROR-IDENTITY-UNPROVISIONED with zero dispatch and NO sentinel created (the rev-15 legacy fallback is closed; the bootstrap write is dev-opt-in only)
+PASS  P0-22u rev-16 production-mode: flagless --once against a substituted fs carrying a FOREIGN sentinel with no identity halts rc 4, zero dispatch (rev-15 fell through to legacy dispatch here)
+PASS  P0-22u rev-16 production-mode: flagless --verify with no identity FAILS with a named identity reason (VERIFY FAIL line, no more silent skip)
+PASS  P0-22u rev-16 control: the SAME foreign sentinel WITH an expected identity still halts rc 4 on the rev-15 token mismatch (identity compare, not the identity-required branch)
+PASS  P0-22u rev-16 malformed sentinel: invalid UTF-8 raises no UnicodeDecodeError crash - named rc-4 halt (uncaught it would enter the Restart=on-failure loop)
+PASS  P0-22u rev-16 malformed sentinel + --verify: fails cleanly (VERIFY FAIL names the identity problem), no crash
+PASS  P0-22v rev-17 positive identity-FILE --once: clean env (no M0_MIRROR_IDENTITY) + provisioned identity FILE => dispatch rc 0 (identity came from the file read, not the environment)
+PASS  P0-22v rev-17 positive identity-FILE --verify: clean env + token-matched file+sentinel => VERIFY passes (rc 0, no VERIFY FAIL line)
+PASS  P0-22v rev-17 unprovable file: identity file EXISTS but records no token => rc 4 MIRROR-IDENTITY-UNPROVABLE, zero dispatch (fail-closed, never falls through)
+PASS  P0-22v rev-17 override NOT production-selectable: flagless invocation with a caller-supplied identity file + dev env var and NO production identity => halts rc 4 UNPROVISIONED; the foreign file is never consulted (rev-16 read it via the public --identity-file seam)
+PASS  P0-22v rev-17 flagless IGNORES --dev-identity-file: with the dev opt-in ABSENT the foreign file is inert (an obeyed override would halt rc 4 on the token mismatch); identity resolves from the honored env fallback and the pass completes rc 0 (r22v already executed -> zero new dispatches)
+PASS  P0-22w rev-17 setup identity block extractable for execution test (chown + chmod present in the extracted block)
+PASS  P0-22w rev-17 existing rev-15-style identity file (0600) is NORMALIZED by running the extracted real setup block: exit 0, token preserved, mode 0640 after BOTH runs (unconditional chmod x1 + chown x1 in the block, not create-branch-only), still never world-readable
+PASS  P0-22x rev-18 flagless production --once: identity read from the FIXED production source (IDENTITY_FILE_DEFAULT, patched path VALUE only), no dev flag, no env token => rc 0, EXECUTED r22x, marker present
+PASS  P0-22x rev-18 flagless production --verify: same fixed-path identity + matching sentinel => VERIFY OK (no VERIFY FAIL line; --verify exits 1 on problems, returns otherwise)
+PASS  P0-22x rev-18 mismatch discriminator: flagless --once with fixed-path identity + FOREIGN sentinel halts rc 4 MIRROR-NOT-INDEPENDENT (does NOT match), dispatches NOTHING (proves the file token was actually compared, not ignored)
+PASS  P0-17e2c EXACT isolation leg: timeout use file == 1 canonically, and with every OTHER usage file + every OTHER spawn-succeeded record removed, a fresh-id re-request is still BUDGET-EXHAUSTED — refusal proven to come from THAT evidence alone (ChatGPT re-pin-9 nb 1)
+PASS  P0-45a export happy path: bundle carries the interval's journal members from the DURABLE store + export-index + manifest whose SHA-256 equals the tar's bytes (rev-24 A2)
+PASS  P0-45 empty: EMPTY interval
+PASS  P0-45 reversed: NOT an ancestor
+PASS  P0-45 divergent: BYTE DIVERGENCE
+PASS  P0-45 missing: MISSING
+PASS  P0-45 inside-state: lies INSIDE
+PASS  P0-45 inside-repo: lies INSIDE
+PASS  P0-45 no-silent-cwd: --export-wave WITHOUT --export-out refuses
+FAILS: none | SKIPS: none
+SUITE-EXIT: 0

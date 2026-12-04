@@ -1,4 +1,4 @@
-# M0 Interview Protocol (Round-07) — rev-23
+# M0 Interview Protocol (Round-07) — rev-24
 
 **Purpose.** Progress through the M0 gate with the human operator contributing only judgment (plus the bounded owner-run cutover sequence, §3.1), never mechanical labor. Every mechanical act — typing commands, running drills, hashing outputs, drafting evidence — runs through the plan-gated broker (§3) or is verified by the council. This protocol is a PROCESS design: it changes no ticket, no gate, no §9 row, no D-number, grants no authorization, and changes no council standard (evidence rules, 2/2 verdicts, three-state discipline, §9 exceptions, DESIGN-REVIEW §10 HARD STOP all unchanged). It defines who does what during M0 execution and what counts as evidence. The operator's total contribution across all of M0 is: ~20 sentences of authority (one per approval/ruling/signature, verbatim), one cold-session paste plus one challenge response, one archive fetch, and the bounded owner-run cutover sequence with the owner's own hands (§3.1, counted honestly in §8). Nothing else typed into a shell, nothing manually assembled.
 
@@ -21,7 +21,8 @@
 
 
 **rev-19.** Round-07 Wave-0 pre-cutover halt `DP-W0-pre-cutover-halt` (ledger 2026-12-02) + owner ruling branch (b): Wave 0's pre-phase-1 probes found the container's git credential (a fine-grained Personal Access Token served via `core.askpass`) is NOT scoped to the control repository — it can API-read the private evidence repository (`GET /repos/jstevenjacobs/HE-toolstack-evidence` -> 200) while its git-protocol endpoints answer 401/403; admin disproven via admin-gated `branch-protection` GETs 403 on BOTH repos (GitHub's owner-view `permissions.admin:true` is account identity, not token grant); push rights deliberately left UNPROBED pre-cutover (no write attempted against the anchor repo). §3.1's revocation inventory is SSH-shaped, so a github.com credential is outside the cutover's revocation reach. Owner ruling (b) accepts the credential's READ scope as a governed residual risk and amends the protocol rather than weaken the boundary: §3.1 inventory-scope clause; §3.2 residual-risk clause; new §3.6 leg (g) credential-class post-cutover re-probe (six legs -> seven; any observed evidence-repo WRITE capability is a FAILED gate); §3.7 push-rights wording tied to leg (g); §8 honest-labor addendum for two extra owner web acts observed in real Wave 0 (creating the private empty evidence repo; the github.com credential disposition). Zero script changes; §3.8's slice byte-untouched (standing carry criterion). Defects disclosed, left in place per §6a (append-only corrections, no silent repair): rev-18's changelog row was never committed at the accepted pin 132c92a63ebd45236debc603941f849bf48790d2 (rev-15/16/17 rows ARE present — this row corrects the earlier session-message claim that rev-16/17 were missing); a stray `/usr/bin/bash` line sits inside the ledger appendix table between rows `DP-R7-rev18` and `DP-R7-repin18-replies`, present since 8b9d26f4458339eb301da6057fca5ce2c94355f1. Draft text under re-pin-19 review — binding only on the council's 2/2 at the re-pin-19 pin.
-**rev-23 (this file; 2026-12-03, owner ruling (b) + owner delivery-channel ruling (GitHub); protocol-only, no script changes):** closes ChatGPT re-pin-22 P1-2 (wave-0 blocking), P2-1, P2-2 and Claude re-pin-22 required-fixes. (1) §3.6(d') step-5(a) export duty reassigned to an **owner host-side export procedure** — mechanical (interval record/refusal files enumerated via the step-5(d') commit mapping, tarred, SHA-256 + count + span) and executable TODAY with the frozen runner: P1-2's premise (runner has no export path) is answered by ATTRIBUTION, not by unfreezing; proposal A2/A3 remain separately ruled, A3 broker signing stays deferred. (2) §3.5 duty re-attribution per Claude re-pin-22: each wave-close duty names WHO performs it with WHAT code; the frozen runner performs NO retention pack, NO public checkpoint, NO public-repo write — those broker attributions are declared NOT-YET-IMPLEMENTED; the broker's implemented publication duty is the evidence-branch commit (§3.7), unchanged. (3) §3.5 delivery clause (owner ruling: the council channel is GitHub): step-5 exports land on a DEDICATED PROTECTED branch of the private evidence repo (`evidence-m0-exports`, §3.6(f) protection contract identical; export commits sit OUTSIDE the broker-completeness interval so §3.6(d') anomaly rules cannot collide with them) and the retention pack lands on the PUBLIC toolstack repo — council members retrieve by PINNED RAW URL and recompute digest/count/span from their own fetch; chat paste is a declared fallback requiring the manifest digest embedded in the dispatch prompt body. (4) §3.5 classification completed per both advisers (ChatGPT P2-2): anchored = BOTH channels verified; consistency-checked-only = NEITHER; any partial state = UNPROVEN per step-5(d), binds nothing. (5) §3.7 anchor duties carry the same attribution (owner-recorded external anchor unchanged; Rekor publication = owner-or-unimplemented). Five frozen scripts byte-identical to 132c92a6. Generator rev-23 repairs ChatGPT P2-3 (committed-table verification via `git rev-parse HEAD:<path>`, never working-tree `hash-object` alone) and P2-4 (docstring states the generator ships IN the code pin). The rev-22 and earlier rows below are history and stand as written. Draft text under re-pin-23 review — binding only on the council's 2/2 at the re-pin-23 pin.
+**rev-24 (this file; 2026-12-04, owner rulings at re-pin-23 result: P1-1 owner override + A2 ADOPTED as script change):** closes the four re-pin-23 blocking findings under direct owner authority. (1) P1-1 (ChatGPT) + Claude item 1 — **owner override (ledger `DP-W0-rev24-owner-rulings`): use of the credential-writable evidence repository as the export delivery channel is PERMITTED BY OWNER DIRECTIVE**; step-5(b) is rewritten to say exactly that — the repo IS writable by the §3.6(g) inventory credential, this is accepted, recorded, and never papered over — and the integrity controls are named as what they actually are: full pinned commit SHA + council-recomputed export digest/count/span from an independent fetch + the **digest-taken-from-owner-transcript rule (Claude re-pin-23)**: the binding digest/count/span of an export are the ones the OWNER states in the council channel, cross-checked against the branch artifact; a branch-resident file alone never self-authenticates an export. The §3.5 anti-fabrication logic (a rewritable channel cannot manufacture history for periods it did not record) is unaffected by the override. (2) P1-2 (ChatGPT) — owner ruled **proposal A2 ADOPTED as a script change now**: the runner gains `export-wave` (durable-state wave export: mechanical interval membership via `git log -1 -- <path>` per §3.6(d')3, containment outside both stores, manifest + tar bundle with SHA-256/count/span, NO push, NO key access, writes refuse existing paths); the runner and test suite are consequently CHANGED BY RULING in this cycle — the five-frozen-script byte-identity clause is replaced by an explicit change allow-list (§3.5 as amended): runner + `test_broker_p0.py` changed by ruling, `m0-broker-setup.sh` / `m0-broker-revoke-keys.sh` / `gates_v13.py` byte-identical to 132c92a6, §3.8 architecture slice byte-identical (standing carry criterion unchanged). The §8 labor budget and human-keyboard-moments list are re-counted honestly for the recurring wave-close export act (one runner invocation + one commit/push pair of owner-produced artifacts per wave close, commands named) — ChatGPT re-pin-23 P1-2: the protocol no longer claims the old budget while assigning new work. Suite at this revision: 115 PASS / 0 FAIL / 0 SKIP (107 carried + P0-45 export-wave scenario, 8 assertions, incl. the §3.6(d') whole-interval reconciliation over an export-shaped store and all fail-closed paths). (3) P1-3 (ChatGPT) — the step-5(e) pre-cutover blanket statement is replaced by the §3.5 four-way classification applied EXPLICITLY pre-cutover: no anchor + no export = consistency-checked-only; anchor-only or export-only = UNPROVEN, cannot bind; both verified = anchored. The pre-cutover rule no longer overrides the mixed-state rule. (4) P1-4 (ChatGPT) — the evidence-remote mismatch is closed BY PROTOCOL REQUIREMENT, not by assumed environment: §3.1 gains a pre-cutover gate that the stored evidence remote MUST be verified (by reading the runner config) to equal the repository named in the wave dispatch before cutover is declared complete; the setup script default (`HE-toolstack-evidence`) differs from the current-architecture declaration (Q12 standing: the private evidence repo IS `HE-toolstack`) and running setup without `EVIDENCE_REMOTE` override is a FAILED pre-cutover check — the script default itself is NOT changed this cycle (setup script stays byte-identical; the gate is protocol-level and mechanical). (5) P2 repairs: §3.5 export-branch protection cross-reference corrected (force-push/deletion-disable contract stated in §3.5 itself, applied to `evidence-m0-exports` specifically — ChatGPT P2-1); generator docstring stale tail fixed by replacement gen24 (gen23's pinned blob kept as history, disclosed — P2-2); `--check` strengthened to extract the prompt's embedded table and compare it byte-for-byte with the committed table blob (P2-3). Claude's owed re-pin-23 attribution sweep (their fetch was platform-blocked) is an audit question in the rev-24 dispatch. Prior rows are history and stand as written. Draft text under re-pin-24 review — binding only on the council's 2/2 at the re-pin-24 pin.
+**rev-23 (2026-12-03, owner ruling (b) + owner delivery-channel ruling (GitHub); protocol-only, no script changes):** closes ChatGPT re-pin-22 P1-2 (wave-0 blocking), P2-1, P2-2 and Claude re-pin-22 required-fixes. (1) §3.6(d') step-5(a) export duty reassigned to an **owner host-side export procedure** — mechanical (interval record/refusal files enumerated via the step-5(d') commit mapping, tarred, SHA-256 + count + span) and executable TODAY with the frozen runner: P1-2's premise (runner has no export path) is answered by ATTRIBUTION, not by unfreezing; proposal A2/A3 remain separately ruled, A3 broker signing stays deferred. (2) §3.5 duty re-attribution per Claude re-pin-22: each wave-close duty names WHO performs it with WHAT code; the frozen runner performs NO retention pack, NO public checkpoint, NO public-repo write — those broker attributions are declared NOT-YET-IMPLEMENTED; the broker's implemented publication duty is the evidence-branch commit (§3.7), unchanged. (3) §3.5 delivery clause (owner ruling: the council channel is GitHub): step-5 exports land on a DEDICATED PROTECTED branch of the private evidence repo (`evidence-m0-exports`, §3.6(f) protection contract identical; export commits sit OUTSIDE the broker-completeness interval so §3.6(d') anomaly rules cannot collide with them) and the retention pack lands on the PUBLIC toolstack repo — council members retrieve by PINNED RAW URL and recompute digest/count/span from their own fetch; chat paste is a declared fallback requiring the manifest digest embedded in the dispatch prompt body. (4) §3.5 classification completed per both advisers (ChatGPT P2-2): anchored = BOTH channels verified; consistency-checked-only = NEITHER; any partial state = UNPROVEN per step-5(d), binds nothing. (5) §3.7 anchor duties carry the same attribution (owner-recorded external anchor unchanged; Rekor publication = owner-or-unimplemented). Five frozen scripts byte-identical to 132c92a6. Generator rev-23 repairs ChatGPT P2-3 (committed-table verification via `git rev-parse HEAD:<path>`, never working-tree `hash-object` alone) and P2-4 (docstring states the generator ships IN the code pin). The rev-22 and earlier rows below are history and stand as written. Draft text under re-pin-23 review — binding only on the council's 2/2 at the re-pin-23 pin.
 **rev-22 (2026-12-03, protocol-only per ChatGPT re-pin-21 ruling; owner directive = targeted repair, no script changes):** closes ChatGPT re-pin-21 P1-1/P1-2 and adopts Claude re-pin-21 advisor conditions WITHOUT script changes. P1-1 resolution (disclosed): the rev-21 claim-table table was generated by the FIXED generator and committed at `57122552c404622952142a9884651223c4e6176b`; the dispatch header pinned the generator at `66bfb042` — the pre-fix commit whose step-5 needle aborts at generation — because the header pinned generator history instead of the latest generator blob; the council therefore reviewed a generator/protocol pair that could not produce the reviewed table through the advertised path. Rev-22 pins the generator INSIDE the rev-22 code pin (single-commit, self-contained), re-pins it in the next dispatch, and the claim table is regenerated there. P1-2 resolution: §3.6(d') step 5 gains an executable journal-acquisition specification — (a) broker-side export with digest/count/span, (b) owner out-of-band delivery (never Hermes, never a §3.6(g) credential), (c) council byte-exact digest/count/span/both-directions verification, (d) failure disposition UNPROVEN + owner surfaced, never waived, (e) trust properties: owner-held storage + council accounts + transcript read-back only; unavailable-by-construction pre-cutover with mandatory disclosure. §3.5 names two anchored-wave classes (anchored vs consistency-checked-only) as required manifest + vote fields. The companion runner-signing/SHA-persistence proposal was REJECTED as drafted by Claude re-pin-21 (its cited anchors do not exist in the pinned runner); it is re-anchored mechanically at this pin and resubmitted for its separate ruling — still proposal-only, ZERO script changes applied. Runner and all frozen scripts byte-identical to 132c92a6. §3.8 architecture slice byte-untouched (standing carry criterion). Prior rows are history and stand as written. Draft under re-pin-22 review — binding only on 2/2 at the re-pin-22 pin.
 
 **rev-21 (this file; 2026-12-03, owner ruling (e): protocol-only rev-21 + separate script-change proposal to council):** closes ChatGPT re-pin-20 P1-1/P1-2 and Claude re-pin-20 advisor findings WITHOUT script changes. §3.6 leg (d) now includes AND is executed via the new **§3.6(d') full branch-history reconciliation** (checkpoint = last council-fetched-and-accepted HEAD; ancestry check `merge-base --is-ancestor` — rewritten history is itself a FAILED gate; enumerate EVERY commit in the interval, never an author-filtered subset; per-commit content mapping to broker-journal record IDs via the commit's own diff; any unmatched commit / unexplained file / missing record / gap = FAILED gate, never waived by `m0broker` author metadata). §3.6(g) anti-bypass sentence restated to depend on (d') + the §3.5 anchor and to declare the property **UNPROVEN by construction until both execute at a wave close** (Claude re-pin-20). §3.5 gains an **anchor-independence clause**: the retention pack committed through the agent-accessible path is NOT an anchor against the owner-accepted residual (rewritable by it); the operative wave-close anchor is recorded by the owner OUTSIDE every credential in the §3.6(g) inventory — Sigstore/Rekor publication where supported and/or an owner-held offline ledger entry — and a wave without such an anchor must state its branch provenance is consistency-checked only, NOT anchored, with no forgery-resistance claim. Claim-table generator re-pin-21 asserts §3.6(g)/(d') language mechanically instead of hand-paraphrase (ChatGPT rev-20 P1-2); B1/B3/B4 rows corrected per P1-2/P2-1/P2-2: write probes NOT attempted (not 'expected refused'), effective evidence-repo write/admin grant UNRESOLVED (owner-view permissions block != token grant), evidence-repo write status = owner-accepted / not independently tested. Runner and all frozen scripts byte-identical to 132c92a6 (zero script changes in this rev; owner ruling (e) defers the runner sign/record-SHA-persistence change to a separate council-ruled proposal). The rev-19 and rev-20 rows below are history and stand as written. Draft text under re-pin-21 review — binding only on the council's 2/2 at the re-pin-21 pin.
@@ -149,7 +150,13 @@ records — and the council verifies the POST-cutover state from the broker side
 §3.6, not from the script's promises. The broker account holds docker-group access,
 which is host-root-equivalent: that is a known, stated property of the design (§3.8),
 acceptable because the broker enforces §3.3's plan gate before it uses that privilege,
-and it is why the runner's fail-closed behavior is tested, not assumed. Scope of inventory (rev-19; recording duty restated rev-20 under owner ruling (d)): §3.1's inventory enumerates SSH credentials only; a non-SSH credential class the agent holds and that is usable against github.com is NOT revoked by §3.1 — it is an owner-ACCEPTED residual governed under §3.2's residual-risk clause and recorded inventory-wide under §3.6 leg (g) — never silently omitted from cutover's scope.
+and it is why the runner's fail-closed behavior is tested, not assumed. **Evidence-remote equality gate (rev-24; ChatGPT re-pin-23 P1-4):** the runner's stored config MUST be read
+(mechanically, `show`-style) before cutover is declared complete, and its evidence remote MUST be
+verified to be the repository the wave dispatch names; the setup script's DEFAULT remote
+(`HE-toolstack-evidence`) differs from the dispatch declaration, so running setup without an
+explicit `EVIDENCE_REMOTE` override — or leaving a stale default in the config — is a FAILED
+pre-cutover check, never an assumed environment setting. Scope of inventory (rev-19; recording
+duty restated rev-20 under owner ruling (d)): §3.1's inventory enumerates SSH credentials only; a non-SSH credential class the agent holds and that is usable against github.com is NOT revoked by §3.1 — it is an owner-ACCEPTED residual governed under §3.2's residual-risk clause and recorded inventory-wide under §3.6 leg (g) — never silently omitted from cutover's scope.
 
 **3.2 — No direct execution after cutover.** Every M0 host operation runs only through
 the broker. Hermes holds no host credentials, no docker socket access, and no key to the
@@ -447,25 +454,38 @@ never silently downgraded; ANY partial state — external anchor present without
 export, or a verified export without an anchor — is likewise UNPROVEN and binds nothing
 (ChatGPT re-pin-22 P2-2 + Claude: anchored requires BOTH, consistency-checked-only
 requires NEITHER, no mixed state binds). **Wave-close duty attribution (rev-23; Claude
-re-pin-22 required fix):** every wave-close duty names WHO performs it with WHAT code.
-The FROZEN runner (§3.8-frozen at 132c92a6) performs exactly one publication duty: the
-evidence-branch commit via its deploy key (§3.7). Retention-pack construction/publication,
+re-pin-22 required fix; rev-24 amended for the A2 adoption):** every wave-close duty names WHO performs it with WHAT code.
+**Change allow-list (rev-24; replaces the five-frozen-script byte-identity claim for this
+cycle ONLY — ChatGPT re-pin-23 P1-2 + owner ruling A2 ADOPTED):** `scripts/m0-broker-runner.py`
+and `scripts/qa/test_broker_p0.py` are CHANGED BY RULING in rev-24 (runner gains the read-mostly
+`export-wave` subcommand; the suite gains P0-45 covering it; no other runner behavior is
+touched); `scripts/m0-broker-setup.sh`, `scripts/m0-broker-revoke-keys.sh` and
+`scripts/qa/gates_v13.py` remain byte-identical to 132c92a6; the §3.8 architecture slice remains
+byte-identical (standing carry criterion). The claim table must enumerate the changed files
+mechanically (`git diff --name-only <132c92a6-lineage-base> <pin> -- scripts/`) rather than assert
+blanket identity. Under rev-24 code the broker runner performs exactly two publication-adjacent
+duties: the evidence-branch commit via its deploy key (§3.7 — the only duty with push or key
+access), and `export-wave`, which by construction performs NO push, reads NO signing key, opens NO
+network, and writes only the owner-named output paths. Retention-pack construction/publication,
 the public transparency checkpoint, and any public-repo write are NOT runner duties under
-frozen code — they are owner-performed host-side acts (git commit/push from the export +
+rev-24 code — they are owner-performed host-side acts (git commit/push from the export +
 manifest) or, if ever automated, require a separately council-ruled script change; this
-protocol must never attribute them to the broker while the runner is frozen, and where a
+protocol must never attribute them to the broker where no implementing code exists, and where a
 duty is not yet implemented it says NOT-YET-IMPLEMENTED instead of implying capability
 (ChatGPT re-pin-22: an unapplied proposal is not an implemented capability).
-**Export delivery channel (rev-23; owner ruling — the council channel is GitHub, already
+**Export delivery channel (rev-24; owner ruling — the council channel is GitHub, already
 the council's pinned-URL retrieval substrate of §3.7/§3.9):** the export bundle + its
 manifest are committed by the owner to a DEDICATED protected branch `evidence-m0-exports`
-of the private evidence repo (same protection contract as §3.6(f): force-push + deletion
-disabled; export commits sit OUTSIDE the §3.6(d') broker-completeness interval so they
-trigger no anomaly rule), and the retention pack to the PUBLIC toolstack repo
-`workflows/m0-retention/` per above; council members retrieve via pinned raw URLs
+of the private evidence repo (the §3.5 protection contract — force-push + deletion
+disabled — applies to `evidence-m0-exports` itself; rev-24 P2-1 fixes rev-23's wrong
+cross-reference to §3.6(f); export commits sit OUTSIDE the §3.6(d') broker-completeness
+interval so they trigger no anomaly rule), and the retention pack to the PUBLIC toolstack
+repo `workflows/m0-retention/` per above; council members retrieve via pinned raw URLs
 (`raw.githubusercontent.com/<repo>/<full-SHA>/<path>`) and recompute digest, record count,
-and interval span from their own independent fetch — a complete file is proven by the
-manifest digest matching the council-held anchor, truncation fails loudly by digest
+and interval span from their own independent fetch, cross-checked against the digest/count/span
+the OWNER stated in the council channel (rev-24: a repo-resident manifest never self-authenticates
+— Claude re-pin-23); a complete file is proven by the owner-stated digest matching the council's
+recomputed digest, truncation fails loudly by digest
 mismatch. Chat paste of the export is a declared FALLBACK for export sizes the council
 can retrieve otherwise, and requires the manifest digest embedded in the dispatch prompt
 body so paste-channel truncation stays detectable. **Pinned-pin discipline (rev-22; ChatGPT re-pin-21 P1-1) is a council obligation:**
@@ -553,28 +573,47 @@ the procedure must account for EVERY commit in the interval.
    a channel the accepted write-class residual cannot rewrite AFTER the fact, by the
    following procedure — no other acquisition path is admissible under the standing
    residual:
-   (a) **Export (rev-23: owner host-side procedure — ChatGPT re-pin-22 P1-2 closed by
-       attribution, not by unfreezing the runner).** The frozen runner has no export path
-       and this protocol does not give it one (§3.5 duty attribution; an unapplied
-       proposal is not an implemented capability). At wave close the OWNER performs,
-       host-side against the broker root (read access for this act only), the mechanical
-       export: every `records/<id>.json` and `refusals/<id>.json` named by the step-(d')
-       commit→record mapping for `checkpoint..HEAD` plus the wave manifest — membership is
-       mechanical, not editorial — bundled via `tar -cJf` into a single export file outside
-       both repositories, with its SHA-256, record count, and interval span recorded in a
-       manifest committed alongside. Executable today with byte-identical frozen code;
-       automating it (proposal A2) is a separately ruled script change and, until adopted,
-       is NOT-YET-IMPLEMENTED and claims nothing.
-   (b) **Delivery (rev-23 owner ruling: GitHub IS the council channel).** The owner commits
+   (a) **Export (rev-24: runner-side `export-wave` — proposal A2 ADOPTED by owner ruling
+       2026-12-04; supersedes the rev-23 owner-manual procedure).** The broker runner
+       implements `export-wave` (scripts/m0-broker-runner.py, rev-24): given the
+       council-accepted checkpoint SHA and HEAD SHA of the §3.6(d') interval, it derives
+       interval membership mechanically (per-file publication commit via
+       `git log -1 --format=%H <pin> -- <path>`, the step-5(d') mapping), verifies every
+       mapped file exists byte-matching its record blob in the durable store, assembles a
+       manifest (member, sha, path, source, record id/argv/digest, wave, published-at,
+       state-root, code pin), bundles the members into a single tar under a fixed
+       deterministic order outside BOTH the durable store and the working tree, and prints
+       digest/count/span on stdout. The command performs NO push, touches NO signing key
+       and NO network, and refuses to overwrite an existing output path; it is available
+       whether or not cutover has completed, so it can be exercised before Wave 0 binds.
+       The owner performs the export at wave close by ONE runner invocation of this
+       command (§8); any export bundle not produced byte-exactly by the pinned
+       `export-wave` is inadmissible.
+   (b) **Delivery (rev-24; owner ruling: GitHub IS the council channel — owner override on
+       ChatGPT re-pin-23 P1-1, ledger `DP-W0-rev24-owner-rulings`).** The owner commits
        the export + manifest to the dedicated protected branch `evidence-m0-exports` of the
-       private evidence repo — same §3.6(f) protection contract, commits OUTSIDE the
-       broker-completeness interval so no §3.6(d') anomaly rule is touched — and names the
-       pinned raw URL + export SHA-256 + count + span in the wave dispatch. Council
-       members retrieve via that pinned URL, like every council-facing artifact, and
-       recompute digest/count/span from their own independent fetch. Chat paste is the
-       declared fallback (§3.5) valid only with the manifest digest embedded in the
-       dispatch prompt body; delivery never routes through Hermes on the council's behalf
-       and never through a §3.6(g) credential acting for the council.
+       private evidence repo and names the pinned raw URL in the wave dispatch. **Honest
+       trust statement (replaces rev-23's contradictory claim):** this repository IS
+       writable by credentials in the §3.6(g) inventory — the owner's standing ruling is
+       that delivery through a credential-writable repository is PERMITTED, and this
+       protocol states the consequence plainly instead of denying the writability: the
+       branch-resident export file is NOT self-authenticating and any integrity claim that
+       depends on the repository's non-writability is VOID for this channel. What binds an
+       export instead: (i) the export's SHA-256, record count, and interval span are
+       stated by the OWNER in the council channel (transcript or paste), and those
+       owner-stated values — never values read only from a repository-resident file
+       (Claude re-pin-23 required fix) — are what the council cross-checks its independent
+       fetch against; (ii) the full pinned commit SHA of the export commit, the pinned code
+       pin of `export-wave`, and the §3.5 external wave-close anchor recorded outside every
+       §3.6(g) credential; (iii) the §3.6(d') whole-interval reconciliation over the
+       broker-completeness interval, to which export commits are explicitly OUTSIDE the
+       scope of every anomaly rule (they are owner commits on a branch the broker never
+       writes, and the enumeration never traverses `evidence-m0-exports`). The branch
+       carries the §3.5 protection contract applied to `evidence-m0-exports` itself
+       (force-push and deletion disabled — rev-24 P2-1: this is the contract's location,
+       NOT §3.6(f), which is the cutover durability leg). Delivery never routes through
+       Hermes on the council's behalf. Chat paste remains the declared fallback (§3.5)
+       valid only with the manifest digest embedded in the dispatch prompt body.
    (c) **Verification.** The council recomputes the export digest; every commit diff
        file touched in the interval must be present in the export BYTE-EXACT and every
        export record must map to a branch commit (both directions); the export span and
@@ -584,12 +623,21 @@ the procedure must account for EVERY commit in the interval.
        or fails (c), the wave's capture-completeness claim is UNPROVEN: the wave cannot
        be ACCEPTED on the journal, the gap is surfaced to the owner, and it is never
        waived by branch content alone.
-   (e) **Trust properties.** The procedure trusts only owner-held storage, the
-       owner's council accounts, and transcript read-back; it never routes through
-       Hermes or any PAT-writable repository. It is binding from cutover, when the
-       broker's host-side durable record store exists; pre-cutover it is UNAVAILABLE BY
-       CONSTRUCTION, and any pre-cutover wave close must state its journal reference
-       channel is absent and its provenance is consistency-checked only, NOT anchored.
+   (e) **Trust properties.** The procedure trusts: owner-held storage, the owner's council
+       accounts, transcript read-back, the pinned code pin of the pinned `export-wave`,
+       the full pinned export-commit SHA, and the §3.5 external anchor recorded outside
+       every §3.6(g) credential. It does NOT trust the evidence repository's
+       non-writability — that property does not hold and rev-24 stops pretending it does
+       (see (b) honest trust statement + owner override `DP-W0-rev24-owner-rulings`). It
+       is binding from cutover, when the broker's host-side durable record store exists.
+       **Pre-cutover status (rev-24; ChatGPT re-pin-23 P1-3):** the export channel is
+       UNAVAILABLE BY CONSTRUCTION before cutover, and the wave class is then decided by
+       the §3.5 four-way classification APPLIED EXPLICITLY — no external anchor and no
+       export (the universal pre-cutover state) = consistency-checked-only with mandatory
+       disclosure; external anchor present but export absent = UNPROVEN, cannot bind; any
+       other partial state = UNPROVEN, cannot bind; both present and verified = anchored.
+       The pre-cutover statement is a statement of the no-anchor-and-no-export case; it
+       never overrides the mixed-state rule.
    The §3.5 wave-close anchor (§3.5 as amended rev-21/rev-22) remains the pinned anchor
    for the branch HEAD and retention-pack digest; this step-5 procedure is the journal
    acquisition leg. The council verifies the wave-close evidence HEAD against the anchor
@@ -699,8 +747,10 @@ are what authenticate the record with the owner.
 **Total expected owner labor: ~20 sentences + 1 fetch + 1 paste + 1 challenge answer +
 the full §3.1 cutover sequence (per §8: phase-1 script run, GitHub deploy-key
 registration, phase-2 inventory run, revocation fingerprint list + confirm run, ≈4–5
-short interactions with verification checks) + 5 read-back confirmations. No typing of
-commands, no assembly, no transcription work.**
+short interactions with verification checks) + 5 read-back confirmations + the recurring
+wave-close export act (§8 row 4, rev-24: one runner export invocation + one commit/push
+pair + digest statement in the council channel, per anchored wave close). No typing of
+commands, no assembly, no transcription work inside the council/interview loop.**
 
 ## 7. Transcript
 
@@ -725,6 +775,20 @@ council pack, reconciled per §3.7 against the broker's record.
    prepared trigger + answer the follow-up challenge (§4).
 3. Authority sentences + per-wave read-back confirmations (spoken/typed as chat
    messages, executed by Hermes as transcript rows).
+4. **Wave-close export act (rev-24; recurring — ChatGPT re-pin-23 P1-2 forces honest
+   counting; A2 adopted so the mechanical work is the RUNNER's, the remaining owner acts
+   are the delivery pair).** At each anchored-class wave close the owner performs exactly
+   two mechanical acts on host access: (i) one broker-permitted runner invocation
+   `m0-runner.py export-wave --wave-id … --commit-from … --commit-head … --out …`
+   (export + manifest + digest/count/span printed; runner never pushes, never touches a
+   key), and (ii) one commit+push of the export bundle + manifest to the protected
+   `evidence-m0-exports` branch (§3.6(d') step 5(b)) plus stating the digest/count/span
+   in the council channel (the transcript, not a repo file, carries the binding values —
+   Claude re-pin-23). Pre-cutover this act is unavailable-by-construction (§3.6(d') step
+   5(e)); classification then follows the §3.5 four-way rule. This is a named, bounded
+   recurring duty, not judgment-only labor, and the purpose paragraph's "~20 sentences,
+   nothing typed into a shell" claim applies to the council/interview loop, NOT to this
+   act or to the §3.1 cutover sequence — both have their own counted inventories here.
 
 Everything else — every `make`, every drill, every hash — runs through the broker (§3).
 

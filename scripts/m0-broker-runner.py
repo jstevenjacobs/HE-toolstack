@@ -76,7 +76,7 @@ rev-5 repairs (ChatGPT re-pin-3 REJECT at 1ce2b3c — the five P0s):
 Not installed or run until protocol ACCEPT and owner-run provisioning (m0-broker-setup.sh).
 """
 from __future__ import annotations
-import argparse, datetime as dt, hashlib, json, os, subprocess, sys, time
+import argparse, datetime as dt, hashlib, json, os, subprocess, sys, tarfile, time
 from pathlib import Path
 
 PLAN_PATH = "workflows/m0-plans/open.json"
@@ -1324,6 +1324,222 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     log(f"published {len(pend)} dispositions (durable, confirmed push)")
     return 0
 
+
+def export_wave(a) -> int:
+    """rev-24 (owner ruling 2026-12-04: proposal A2 ADOPTED — the runner is
+    unfrozen for the wave-export capability). Mechanically bundles the
+    §3.6(d') step-5(a) wave export for the interval `checkpoint..head`: every
+    `records/<id>.json` / `refusals/<id>.json` named by the commit->record
+    mapping, sourced BYTE-EXACT from the broker's durable store, every OTHER
+    path touched by an interval commit bundled byte-exact from the git objects
+    at each commit that touched it, plus an export-index. Outputs are written
+    OUTSIDE both repositories; the sidecar wave-manifest records the export's
+    SHA-256, record count and span for the owner's own wave-close dispatch
+    message — the authoritative digest is carried by the owner's message, never
+    by a repository-resident file (§3.6(d') step 5(e) rev-24).
+
+    FAIL-CLOSED by construction (same discipline as every rev-4..rev-23 path):
+    a checkpoint that is not an ancestor of head, an EMPTY interval, a missing
+    durable record, a byte divergence between durable store and branch content,
+    a DELETED evidence path inside the interval, any net-diff path not covered
+    by the per-commit union (merge hole), or an output path inside either store
+    => loud refusal, exit 2, NO artifact written. Read-only against the
+    evidence clone, the branch, and the durable store."""
+    ck_req, hd_req = a.export_wave
+    out = Path(a.export_out) if a.export_out else Path(os.getcwd())
+    repo = Path(a.repo)
+
+    def halt(why: str) -> int:
+        log(f"EXPORT-REFUSED: {why} — no artifact written")
+        return 2
+
+    try:
+        ck = git_checked(str(repo), "rev-parse", "--verify", f"{ck_req}^{{commit}}")
+        hd = git_checked(str(repo), "rev-parse", "--verify", f"{hd_req}^{{commit}}")
+    except RuntimeError as e:
+        return halt(f"checkpoint/head not resolvable commits in {repo}: {e}")
+    anc = subprocess.run(("git", "-C", str(repo), "merge-base", "--is-ancestor",
+                          ck, hd), capture_output=True, text=True)
+    if anc.returncode != 0:
+        return halt(f"checkpoint {ck[:12]} is NOT an ancestor of head {hd[:12]}"
+                    " — mechanical interval check fails closed, no editorial gap")
+    commits = git_checked(str(repo), "rev-list", "--reverse", f"{ck}..{hd}").split()
+    if not commits:
+        return halt("EMPTY interval (checkpoint == head): a wave close with "
+                    "zero commits has nothing to export")
+
+    # -- resolve output OUTSIDE both repositories BEFORE any read-heavy work --
+    try:
+        out_res = out.resolve()
+    except OSError as e:
+        return halt(f"output path unresolvable: {e}")
+    try:
+        repo_res = repo.resolve()
+        state_res = Path(a.state_dir).resolve()
+    except OSError as e:
+        return halt(f"repo/state paths unresolvable: {e}")
+    for label, root in (("evidence repo clone", repo_res), ("durable state root", state_res)):
+        if out_res == root or root in out_res.parents:
+            return halt(f"export output {out_res} lies INSIDE the {label} — the "
+                        "export must land outside both repositories (§3.6(d') 5(a))")
+
+    # -- per-commit touched-path union (the mechanical commit->record mapping) --
+    per_commit = []          # [{sha, date, paths:[{status, path}]}]
+    union: dict[str, list] = {}   # path -> [(sha, status)]
+    for sha in commits:
+        try:
+            raw = git_checked(str(repo), "show", "--no-color", "--format=%H%x09%aI",
+                              "--name-status", sha)
+        except RuntimeError as e:
+            return halt(f"git show failed for {sha[:12]}: {e}")
+        lines = [l for l in raw.splitlines() if l.strip()]
+        meta = lines[0].split("\t")
+        date = meta[1] if len(meta) > 1 else ""
+        touched = []
+        for line in lines[1:]:
+            parts = line.split("\t")
+            st = parts[0]
+            for pth in parts[1:]:          # renames/copies carry old+new
+                touched.append({"status": st[0], "path": pth})
+                union.setdefault(pth, []).append((sha, st[0]))
+        per_commit.append({"sha": sha, "date": date, "paths": touched})
+
+    # -- fail-closed merge-hole check: net diff must be covered by the union --
+    try:
+        nd = git_checked(str(repo), "diff", "--name-only", f"{ck}..{hd}")
+    except RuntimeError as e:
+        return halt(f"net diff failed: {e}")
+    for pth in [p for p in nd.splitlines() if p.strip()]:
+        if pth not in union:
+            return halt(f"net-diff path '{pth}' is not in the per-commit union "
+                        "(merge topology hole) — enumeration would be incomplete")
+
+    L = Ledger(a.state_dir)
+    store = Path(a.state_dir)
+    files = []                              # export-index members
+    record_count = refusal_count = 0
+
+    def git_bytes(sha: str, pth: str) -> bytes | str:
+        r = subprocess.run(("git", "-C", str(repo), "show", f"{sha}:{pth}"),
+                           capture_output=True)
+        if r.returncode != 0:
+            return f"git show {sha[:12]}:{pth} failed: {r.stderr.decode(errors='replace')[:200]}"
+        return r.stdout
+
+    # -- evidence paths: durable store is authoritative, byte-exact vs branch --
+    for pth, touches in sorted(union.items()):
+        if pth.startswith(RECORD_DIR + "/"):
+            kind, reldir, count_slot = "record", "records", "record_count"
+            rid = Path(pth).stem
+            src = L.record(rid)
+            record_count += 1
+        elif pth.startswith(REFUSAL_DIR + "/"):
+            kind, reldir, count_slot = "refusal", "refusals", "refusal_count"
+            rid = Path(pth).stem
+            src = L.refusal(rid)
+            refusal_count += 1
+        else:
+            continue
+        if touches[-1][1] == "D":
+            return halt(f"evidence path {pth} was DELETED inside the interval — "
+                        "evidence is append-only; investigate before export")
+        if not src.is_file():
+            return halt(f"{kind} {pth} named by the interval mapping is MISSING "
+                        f"from the durable store ({src}) — cannot export what the "
+                        "ledger no longer holds")
+        try:
+            store_bytes = src.read_bytes()
+        except OSError as e:
+            return halt(f"{kind} {src} unreadable: {e}")
+        head_bytes = git_bytes(hd, pth)
+        if isinstance(head_bytes, str):
+            return halt(head_bytes)
+        if hashlib.sha256(store_bytes).hexdigest() != hashlib.sha256(head_bytes).hexdigest():
+            return halt(f"BYTE DIVERGENCE for {pth}: durable store != branch "
+                        "content at head — surface the discrepancy, never ship "
+                        "a silently chosen copy")
+        files.append({"member": f"journal/{reldir}/{Path(pth).name}",
+                      "sha": touches[-1][0], "path": pth, "source": "durable-store",
+                      "kind": kind, "sha256": hashlib.sha256(store_bytes).hexdigest(),
+                      "bytes": len(store_bytes), "_data": store_bytes})
+    # -- every other interval-touched path, byte-exact from git per commit --
+    for sha in commits:
+        for t in per_commit[commits.index(sha)]["paths"]:
+            pth = t["path"]
+            if pth.startswith(RECORD_DIR + "/") or pth.startswith(REFUSAL_DIR + "/"):
+                continue
+            if t["status"] == "D":
+                # bundle the last version that existed (parent), indexed as deleted
+                got = git_bytes(f"{sha}^", pth)
+                if isinstance(got, str):
+                    return halt(got)
+                t["_deleted"] = True
+            else:
+                got = git_bytes(sha, pth)
+                if isinstance(got, str):
+                    return halt(got)
+            files.append({"member": f"interval/{sha[:12]}/{pth}",
+                          "sha": sha, "path": pth, "source": f"git@{sha}",
+                          "kind": "interval-file", "status": t["status"],
+                          "sha256": hashlib.sha256(got).hexdigest(),
+                          "bytes": len(got), "_data": got})
+
+    index = {"checkpoint": ck, "head": hd,
+             "span": {"commit_count": len(commits),
+                      "first_commit": commits[0], "last_commit": commits[-1],
+                      "first_date": per_commit[0]["date"],
+                      "last_date": per_commit[-1]["date"]},
+             "record_count": record_count, "refusal_count": refusal_count,
+             "file_count": len(files),
+             "commits": per_commit,
+             "files": [{k: v for k, v in f.items() if k != "_data"} for f in files]}
+    index_bytes = (json.dumps(index, indent=2, sort_keys=True) + "\n").encode()
+
+    try:
+        out_res.mkdir(parents=True, exist_ok=True)
+        tmp = out_res / ".wave-export.part"
+        with tarfile.open(tmp, "w:xz") as tf:
+            ti = tarfile.TarInfo("export-index.json")
+            ti.size = len(index_bytes)
+            import io as _io
+            tf.addfile(ti, _io.BytesIO(index_bytes))
+            for f in files:
+                ti = tarfile.TarInfo(f["member"])
+                ti.size = f["bytes"]
+                tf.addfile(ti, _io.BytesIO(f["_data"]))
+            tf.fileobj.flush()
+            try:
+                os.fsync(tf.fileobj.fileno())   # regular-file backend only
+            except (OSError, AttributeError):
+                pass
+        export_sha = hashlib.sha256(tmp.read_bytes()).hexdigest()
+        export_bytes = tmp.stat().st_size
+        final = out_res / f"wave-export-{ck[:12]}-{hd[:12]}.tar.xz"
+        os.replace(tmp, final)
+        with open(final, "rb") as _fh:
+            os.fsync(_fh.fileno())
+        _sync_dir_chain(out_res)
+    except OSError as e:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return halt(f"export write failed: {type(e).__name__}: {e}")
+
+    manifest = {"checkpoint": ck, "head": hd, "exported_at": now(),
+                "export_name": final.name, "export_sha256": export_sha,
+                "export_bytes": export_bytes,
+                "span": index["span"], "record_count": record_count,
+                "refusal_count": refusal_count, "file_count": len(files),
+                "note": "authoritative digest/count/span travel in the OWNER'S "
+                        "OWN wave-close dispatch message (§3.6(d') 5(e)); this "
+                        "file is a convenience copy and binds nothing on its own"}
+    durable_write(out_res / f"wave-manifest-{ck[:12]}-{hd[:12]}.json", manifest)
+    log(f"EXPORT-OK {export_sha} records={record_count} refusals={refusal_count} "
+        f"commits={len(commits)} span={per_commit[0]['date']}..{per_commit[-1]['date']} "
+        f"out={final}")
+    return 0
+
 def main() -> None:
     c = load_config()
     ap = argparse.ArgumentParser()
@@ -1357,7 +1573,28 @@ def main() -> None:
     # substitution the fixed path exists to prevent. The override is now
     # hidden and honored ONLY with --dev-allow-unprovisioned-identity.
     ap.add_argument("--dev-identity-file", default="", help=argparse.SUPPRESS)
+    # rev-24 (owner ruling 2026-12-04: proposal A2 ADOPTED): wave export.
+    # Read-only over the durable store and the evidence clone; writes ONLY an
+    # output dir the owner names OUTSIDE both stores; no push, no key access.
+    ap.add_argument("--export-wave", nargs=2, metavar=("CHECKPOINT", "HEAD"),
+                    default=None, help="export the §3.6(d') step-5(a) journal "
+                    "bundle for checkpoint..head, then exit 0/2 (no push)")
+    ap.add_argument("--export-out", default="", help="output directory for "
+                    "--export-wave (must lie outside repo clone and state root)")
     a = ap.parse_args()
+
+    if a.export_wave:
+        # export-wave runs on flags + config defaults, like --verify; it needs
+        # neither signer file nor identity (read+hash only, no key — §3.6(d')).
+        if a.daemon or a.once or a.verify:
+            log("EXPORT-REFUSED: --export-wave cannot combine with run modes")
+            sys.exit(2)
+        if not a.export_out:
+            log("EXPORT-REFUSED: --export-out is required with --export-wave "
+                "(the export must land outside both stores; no silent cwd)")
+            sys.exit(2)
+        sys.exit(export_wave(a))
+
     allowed_signers = Path(a.allowed_signers)
     L = Ledger(a.state_dir, a.halt_mirror_dir)
 
