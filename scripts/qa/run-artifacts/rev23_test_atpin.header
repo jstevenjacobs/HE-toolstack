@@ -1,0 +1,60 @@
+CODE-PIN: to-be-parsed-from-git (commit carrying this file; see CODE-PIN note)
+CODE-PIN note: field renamed CODE-PIN per ChatGPT re-pin-10 P1 — the pin
+  recorded here is the SUITE CODE PIN (the commit whose runner/test bytes this
+  run exercised), not the review pin (the later commit that embeds this
+  artifact's counts in the council claim table). Reviewers read the real 40-hex
+  value mechanically: git log -1 --format=%H -- scripts/qa/run-artifacts/rev23_test_atpin.header
+SUITE-EXIT: 0
+PASS-COUNT: 107
+FAIL-COUNT: 0
+SKIP-COUNT: 0
+RUN-ENV: python3 3.13.5, non-root (uid 10000; no chmod-000 skip), Linux WSL
+RUN-MODE: executed in the working tree of the repository whose committed
+  bytes BECOME the code pin by the commit made immediately after this run
+  (artifact + reviewed files land in ONE commit). Honest mechanism per ChatGPT
+  re-pin-11 repair 5: the claim-table import chain does NOT perform a fresh
+  suite run — it RE-COUNTS PASS/FAIL/SKIP from the committed log embedded
+  beside this header and checks every claim anchor against
+  `git show <PIN>:file`. The equivalence of these bytes to the run inputs
+  rests on the immediate single commit (no reviewed-file edit between run and
+  pin), not on re-execution, and the generator FAILS LOUD if the log summary
+  line disagrees with its re-count or any anchor is absent or ambiguous.
+CARRY (rev-23 scope): rev-23 is PROTOCOL TEXT + PROPOSAL TEXT + GENERATOR only
+  relative to rev-22 (owner ruling (b) = close ChatGPT re-pin-22 P1-2 WITHOUT
+  unfreezing the runner; owner ruling = GitHub is the council delivery channel):
+  §3.6(d') step 5(a) becomes an OWNER HOST-SIDE export procedure over the
+  step-5(d') commit->record set (executable today; proposal A2 automation is
+  marked NOT-YET-IMPLEMENTED unless and until separately ruled — an unapplied
+  proposal is not an implemented capability); step 5(b) delivery names the
+  protected branch `evidence-m0-exports` of the private evidence repo with the
+  pinned raw URL + digest in the wave dispatch (chat paste = declared fallback
+  only, with the manifest digest embedded in the dispatch body); §3.5/§3.7 duty
+  re-attribution — retention pack and Rekor checkpoint are OWNER-PERFORMED
+  acts, every "broker additionally publishes" removed (Claude re-pin-22 audit
+  Q13); §3.5 mixed-state rule adopted from BOTH advisers' converging P2-2
+  (anchored = export+anchor, consistency-only = neither, ANY partial state =
+  UNPROVEN and cannot bind wave close); companion proposal re-anchored v2 ->
+  v3 adopting Claude's two content fixes verbatim (A4 publication SHA = the
+  commit CONTAINING each record blob, never the fetch head, + INTEGRITY
+  CONFLICT halt on byte-different remote records; A3 key rotation/revocation
+  through a council-visible key registry with era-pinned verification);
+  gen_claim_table_repin23.py carries ChatGPT re-pin-22 P2-3 (committed-blob-of-
+  record check via `git rev-parse HEAD:<table>` + working-tree divergence
+  assertion) and P2-4 (docstring corrected: the generator ships INSIDE the
+  code pin). RUNNER + SETUP + REVOKE + TESTS + GATES ARE BYTE-IDENTICAL TO THE
+  ROUND-07 PIN 132c92a63ebd45236debc603941f849bf48790d2 — zero script changes;
+  asserted mechanically in the generator (sha256 at both pins, abort on any
+  difference) and independently re-derivable:
+  git diff --name-only 132c92a63ebd45236debc603941f849bf48790d2 <CODE-PIN>.
+DISCLOSURES CARRIED FORWARD (unchanged): P1-1 correction — superseded pin note
+  (the rev-21 cycle pinned generator blob 66bfb042, an aborting intermediate;
+  the corrected blob 57122552 produced the table the council read; rev-22+ pin
+  the generator AT the code pin); P2 repair — pinned-pin discipline (the council
+  re-derives every pin mechanically, `git log -1 --format=%H -- <file>`, and
+  trusts no named pin); the owner-ACCEPTED read-and-write credential residual
+  (§3.6(g)/§3.7, honestly disclosed, never presented as closed); the whole-line
+  stray `/usr/bin/bash` ledger artifact RETAINED per ChatGPT re-pin-21 §5 as a
+  visible historical defect, not silently modified.
+§3.8 ARCHITECTURE SLICE: byte-identical to the round-07 pin (standing Grok
+  carry criterion; full sha256 computed and emitted by the claim-table
+  generator at BOTH pins, never a typed constant).

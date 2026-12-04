@@ -1,4 +1,4 @@
-# PROPOSAL v2 — broker publication-SHA persistence, journal export, wave-close signing (re-anchored after Claude re-pin-21 REJECT)
+# PROPOSAL v3 — broker publication-SHA persistence, journal export, wave-close signing (v2 re-anchoring accepted by Claude re-pin-22; v3 = Claude's two content fixes A4-commit-attribution + A3-rotation, adopted verbatim)
 
 Status: **PROPOSAL ONLY. Not applied.** Zero script changes exist in this branch: all
 five frozen scripts (`scripts/m0-broker-runner.py`, `scripts/m0-broker-setup.sh`,
@@ -68,7 +68,18 @@ include the SHA.
 **A2. Wave export.** `--export-wave <checkpoint> <head>`: walks the durable store, emits
 the export file §3.6(d′) step 5(a) requires (every record/refusal JSON touched in the
 interval + wave manifest) outside both repos, plus {sha256, record_count, span}.
-**A3. Wave-close signing (new trust anchor, custody specified).**
+**A3. Wave-close signing (new trust anchor, custody specified; rotation/revocation per
+Claude re-pin-22).** If adopted, the broker host key IS a signature root, so adoption text
+must define its lifecycle: rotation = owner-generated replacement key, old+new pubkeys
+recorded in a council-visible key-registry row (path + both pubkeys + effective date +
+reason) committed to the evidence branch BEFORE any wave signs with the new key, the
+superseded pubkey recorded REVOKED with its epoch end; signatures verify against the pubkey
+PINNED for the signing wave's era — a council member re-verifying any historical wave can
+always resolve which key was valid then. Compromise response: owner revokes via the registry
+row, post-revocation-era sigs are untrusted, waves before the compromise epoch stand on
+their §3.5 external anchors, and the wave-close where revocation lands is dispositioned
+under §3.6(d') like any anomaly. Revocation stays cheap because the council pins the
+registry, not a bare key.
 `--sign-wave-close` builds `wavelock.json` = {wave, evidence_HEAD, retention_pack_digest,
 export_digest, ts} and signs it `ssh-keygen -Y sign` with a **new broker-side key**.
 Custody (v1 omitted all of this): private key generated on the broker host at cutover
@@ -84,9 +95,16 @@ record is absent, and because pending is cleared only after A1 (A1's ordering), 
 retry would re-push and create an orphan commit. Defined recovery, executed at the start
 of the next pass: for each pending rid, compare local record bytes against the remote
 branch (`git fetch` + blob compare); every rid already on the branch byte-equal ⇒ write
-the publication record with `"recovered": true` + the observed remote SHA from the fetch
-⇒ clear pending. Never re-dispatch, never re-push. Loud log line. Unmatched rids fall
-through to the normal publish path (safe: their evidence is genuinely unpushed).
+the publication record with `"recovered": true` + the SHA of the commit that CONTAINS the
+record blob — located mechanically (`git log -1 --format=%H origin/<branch> --
+records/<id>.json` on the fetched branch), NOT the branch-head SHA observed by the fetch,
+which may be a later, unrelated commit (Claude re-pin-22: the fetch head is the wrong
+publication SHA for any record shipped in an earlier commit) ⇒ clear pending. Never
+re-dispatch, never re-push. Loud log line. A rid whose blob is present remotely with
+BYTE-DIFFERENT content is an INTEGRITY CONFLICT: halt the pass rc 1, record the conflict,
+never treat it as unpublishable-and-just-republish (overwriting or double-shipping
+conflicting records is the worst recovery outcome — ChatGPT + Claude re-pin-22). Only rids
+whose blob is ABSENT from the remote fall through to the normal publish path.
 **A5. Regression tests (additions to `scripts/qa/test_broker_p0.py`).** (i) push success
 ⇒ publication record exists with correct SHA; (ii) simulated crash between L1308 and A1
 ⇒ next pass recovers, no orphan commit, remote bytes matched; (iii) export
