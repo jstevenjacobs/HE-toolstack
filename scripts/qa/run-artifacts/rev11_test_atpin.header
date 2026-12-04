@@ -1,0 +1,9 @@
+REVIEW-PIN: eb6091380bddc95cbd4d13f71fc67c95e2f74ced
+SUITE-EXIT: 0
+PASS-COUNT: 80
+FAIL-COUNT: 0
+SKIP-COUNT: 0
+RUN-ENV: python3 3.13.5, non-root (no chmod-000 skip), Linux WSL
+GATES: run at the same commit in the WORKING tree (repo with .git): TOTAL 27,
+  FAILS 0. The suite itself ran in a clean git-archive extraction of the pin.
+SUITE-LOG: rev11_test_atpin.log (same directory; counts re-derived from it).
