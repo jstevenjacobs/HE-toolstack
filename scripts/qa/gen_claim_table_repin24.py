@@ -614,19 +614,38 @@ if __name__ == "__main__":
             "prompt does not name THIS generator blob at the code pin " \
             "(the exact re-pin-21 defect: a generator-history blob whose " \
             "needles abort)"
+        # P2-3 forward-correction discipline: if the working-tree generator
+        # differs from the blob at the code pin (a check-branch repair landed
+        # in a forward commit — the code pin is already pushed and is NEVER
+        # rewritten), the corrected blob must be named in the prompt with the
+        # word FORWARD-CORRECTION, so the correction is mechanically auditable
+        # rather than a silent divergence between pinned and running bytes.
+        gwt = subprocess.run(
+            ["git", "-C", REPO, "hash-object", GEN],
+            capture_output=True, text=True).stdout.strip()
+        if gwt != meta["gen_blob"]:
+            assert gwt in ptext and "FORWARD-CORRECTION" in ptext, (
+                f"running generator blob {gwt} != code-pin blob "
+                f"{meta['gen_blob']} but the prompt neither names it nor "
+                "labels it FORWARD-CORRECTION")
         assert tblob in ptext, "prompt does not name the committed table blob"
         # ChatGPT re-pin-23 P2-3: the EMBEDDED table inside the prompt must
         # byte-equal the committed table blob — naming the right blob while
-        # shipping edited table text is now mechanically impossible.
-        marker = "## Claim table ("
-        k = ptext.find(marker)
+        # shipping edited table text is now mechanically impossible. The
+        # anchor is the table's OWN header line (the first line of THIS
+        # generator's emission); the prompt embeds the committed table
+        # verbatim from that line to EOF, with at most a dispatch preamble
+        # line above it. (First draft anchored on a preamble marker the
+        # committed table could not contain by construction — caught at
+        # check-assembly time, corrected in a disclosed forward commit;
+        # the emit branch is untouched, so the table the council reads is
+        # still the table the pinned generator blob produced.)
+        table_head = rendered.splitlines()[0]
+        k = ptext.find(table_head)
         assert k >= 0, "prompt has no embedded claim-table section"
-        embedded = ptext[k:]
-        # the prompt embeds the table verbatim from the marker to EOF; the
-        # committed file starts with the same marker line
-        cf = committed.decode()
-        j = cf.find(marker)
-        assert j >= 0 and cf[j:] == embedded, (
+        assert ptext.find(table_head, k + 1) < 0, \
+            "table header appears twice in the prompt — embedding ambiguous"
+        assert ptext[k:] == committed.decode(), (
             "prompt-embedded claim table differs byte-for-byte from the "
             "committed table (advisers would review edited text)")
         # the pre-amble to audit is everything BEFORE the embedded claim
