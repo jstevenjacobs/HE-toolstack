@@ -488,9 +488,13 @@ if __name__ == "__main__":
             "(the exact re-pin-21 defect: a generator-history blob whose " \
             "needles abort)"
         assert tblob in ptext, "prompt does not name the committed table blob"
-        head4k = ptext.split("# Re-pin-22")[0] if "# Re-pin-22" in ptext \
-            else ptext[:4000]
-        assert "66bfb042" not in head4k or "SUPERSEDED" in ptext, \
+        # the pre-amble to audit is everything BEFORE the embedded claim
+        # table proper (a heading that exists, unlike a title guess); the
+        # superseded rev-21 generator pin must not appear without the
+        # word SUPERSEDED somewhere in the prompt.
+        i = ptext.find("## Claim table (")
+        head = ptext[:i] if i != -1 else ptext
+        assert "66bfb042" not in head or "SUPERSEDED" in ptext, \
             "prompt carries a superseded generator pin without correction"
         print(f"CHECK PASS — table byte-equal regeneration · table blob "
               f"{tblob} · gen blob {meta['gen_blob']} @ code pin "
