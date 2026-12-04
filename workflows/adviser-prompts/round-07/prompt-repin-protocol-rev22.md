@@ -56,10 +56,10 @@ Pinned at the code pin below — runner publication-SHA persistence + host-held-
 | P3 | **claim-table generator AS THE BLOB AT THE CODE PIN** | `70e3cccd9935` (blob `48fe8d2d`) | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/70e3cccd99358fec085a7e0589ab38a89f661734/scripts/qa/gen_claim_table_repin22.py` |
 | P4 | **claim table (embedded verbatim below)** | `3f401107d526` (blob `1fbe48c2`) | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/3f401107d5269f9f1e94893f541d650164bfecc7/workflows/adviser-prompts/round-07/claim-table-repin22.md` |
 | — | ledger (halt/rulings/probes/corrections through `DP-W0-rev22-prepin`) | `70e3cccd9935` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/70e3cccd99358fec085a7e0589ab38a89f661734/workflows/ledger.md` |
-| — | **re-pin-21 replies — Grok ACCEPT (verbatim)** | `6b13520f79b5` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/6b13520ad5a442a2cf7c00761a5893a40437eb75/workflows/adviser-input/round-07/reply-grok-protocol-repin21.md` |
-| — | **re-pin-21 ChatGPT ACCEPT-WITH-CHANGES (P1-1/P1-2/P2 + §5 retention, verbatim)** | `6b13520f79b5` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/6b13520ad5a442a2cf7c00761a5893a40437eb75/workflows/adviser-input/round-07/reply-chatgpt-protocol-repin21.md` |
-| — | **re-pin-21 Claude advisor reply (proposal REJECT verbatim)** | `6b13520f79b5` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/6b13520ad5a442a2cf7c00761a5893a40437eb75/workflows/adviser-input/round-07/reply-claude-protocol-repin21.md` |
-| — | re-pin-21 dispatched prompt (continuity) | `ce7de28fd74d` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/ce7de28fd74d1299b50f46039a3072816393db8e/workflows/adviser-prompts/round-07/prompt-repin-protocol-rev21.md` |
+| — | **re-pin-21 replies — Grok ACCEPT (verbatim)** | `6b13520f79b5` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/6b135207bdad63915098cff1101697b599fa435d/workflows/adviser-input/round-07/reply-grok-protocol-repin21.md` |
+| — | **re-pin-21 ChatGPT ACCEPT-WITH-CHANGES (P1-1/P1-2/P2 + §5 retention, verbatim)** | `6b13520f79b5` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/6b135207bdad63915098cff1101697b599fa435d/workflows/adviser-input/round-07/reply-chatgpt-protocol-repin21.md` |
+| — | **re-pin-21 Claude advisor reply (proposal REJECT verbatim)** | `6b13520f79b5` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/6b135207bdad63915098cff1101697b599fa435d/workflows/adviser-input/round-07/reply-claude-protocol-repin21.md` |
+| — | re-pin-21 dispatched prompt (continuity) | `ce7de28fd74d` | `https://raw.githubusercontent.com/jstevenjacobs/HE-toolstack/ce7de28d96fc25793f3b2964cc55cfc1a16cce6f/workflows/adviser-prompts/round-07/prompt-repin-protocol-rev21.md` |
 
 Every raw URL above will be curl-verified HTTP 200 AND byte-equal to `git show <sha>:<path>` from this repo before dispatch.
 
