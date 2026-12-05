@@ -339,12 +339,13 @@ def scenario_export_wave(check):
         for f in (repo / "workflows" / "m0-evidence" / "refusals").glob("*.json"):
             shutil.copy(f, state / "refusals" / f.name)
 
-        def run_export(ckv, hdv, outdir):
+        def run_export(ckv, hdv, outdir, extra_env=None):
+            env2 = {**os.environ, **(extra_env or {})}
             return subprocess.run(
                 (sys.executable, str(RUNNER), "--repo", str(repo),
                  "--state-dir", str(state), "--export-wave", ckv, hdv,
                  "--export-out", str(outdir)),
-                capture_output=True, text=True)
+                capture_output=True, text=True, env=env2)
 
         # -- T1 happy path: bundle + manifest, digest honest, members exact --
         out.mkdir()
@@ -481,6 +482,69 @@ def scenario_export_wave(check):
               "(rev-25 owner ruling (b))", ok_l5,
               f"keys={sorted(man2)} name={man2.get('export_name')} "
               f"sha={man2.get('export_sha256') == first_digest}")
+
+        # L6 rev-26 (owner ruling Q2, INSTRUMENTED fault — disclosed, not a
+        # permission trick): inject a fault into the manifest write path AFTER
+        # tar publication. Contract: exit 2; the message names the PUBLISHED
+        # tar and says the manifest is MISSING (never "no artifact written");
+        # the tar SURVIVES (append-only trail); the manifest is absent.
+        out5 = tmp / "n6"; out5.mkdir()
+        r10 = run_export(ck, hd, out5,
+                         extra_env={"M0_TEST_FAULT_AFTER_TAR": "q2-leg"})
+        c10 = r10.stdout + r10.stderr
+        tar6 = sorted(out5.glob("wave-export-*.tar.xz"))
+        man6 = sorted(out5.glob("wave-manifest-*.json"))
+        ok_l6 = (r10.returncode == 2
+                 and "IS PUBLISHED" in c10 and "manifest is MISSING" in c10
+                 and "no artifact written" not in c10
+                 and "Traceback" not in c10
+                 and len(tar6) == 1 and len(man6) == 0
+                 and tar6[0].name in c10)
+        check("P0-45e INSTRUMENTED post-tar manifest fault (M0_TEST_FAULT_AFTER_TAR): "
+              "exit 2, refusal names the published tar + missing manifest, "
+              "tar NOT deleted, no manifest, no traceback (rev-26 owner Q2/Q5b)",
+              ok_l6, f"rc={r10.returncode} tar={len(tar6)} man={len(man6)} "
+                     f"out={c10[-220:]}")
+
+        # L7 rev-26 recovery contract (owner Q2): the orphaned tar is NOT
+        # re-runnable in place (no-clobber refuses) — the sanctioned recovery
+        # is a FRESH --export-out directory, which then completes cleanly.
+        r11 = run_export(ck, hd, out5)          # same dir, no fault this time
+        c11 = r11.stdout + r11.stderr
+        out6 = tmp / "n7"; out6.mkdir()
+        r12 = run_export(ck, hd, out6)
+        ok_l7 = (r11.returncode == 2 and "refusing to overwrite" in c11
+                 and len(sorted(out5.glob("wave-export-*.tar.xz"))) == 1
+                 and r12.returncode == 0
+                 and len(sorted(out6.glob("wave-export-*.tar.xz"))) == 1
+                 and len(sorted(out6.glob("wave-manifest-*.json"))) == 1)
+        check("P0-45f orphan recovery: re-export over the orphaned tar refuses "
+              "exit 2 preserving it; a FRESH --export-out completes tar+manifest "
+              "(rev-26 owner Q2 sanctioned recovery)", ok_l7,
+              f"rc11={r11.returncode} rc12={r12.returncode} out={c11[-160:]}")
+
+        # L8 rev-26 (owner ruling Q5a, Claude re-pin-25): a NON-READABLE output
+        # directory. Path.exists() re-raises EACCES (not in pathlib's ignore
+        # set), so rev-25's unguarded pre-check loop died with exit 1 +
+        # traceback. rev-26 must refuse exit 2 with the refusal word. This leg
+        # is only meaningful non-root: run as root, chmod 000 grants access and
+        # the leg FAILS (owner: fail, never skip — SKIP-counts-as-failure).
+        out7 = tmp / "n8"; out7.mkdir()
+        (out7 / "shield").mkdir()
+        (out7 / "shield").chmod(0o000)
+        try:
+            r13 = run_export(ck, hd, out7 / "shield")
+            c13 = r13.stdout + r13.stderr
+            ok_l8 = (os.geteuid() != 0
+                     and r13.returncode == 2
+                     and "EXPORT-REFUSED" in c13 and "Traceback" not in c13)
+            why8 = (f"euid={os.geteuid()} rc={r13.returncode} "
+                    f"out={c13[-200:]}")
+        finally:
+            (out7 / "shield").chmod(0o755)
+        check("P0-45g unreadable export dir: pre-check OSError refuses exit 2, "
+              "no traceback (rev-26 owner Q5a; FAILS on purpose if run as root)",
+              ok_l8, why8)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

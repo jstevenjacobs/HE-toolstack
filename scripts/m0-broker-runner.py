@@ -217,6 +217,21 @@ def _sync_dir_chain(directory: Path) -> None:
         finally:
             os.close(fd)
 
+# rev-26 TEST-ONLY fault-injection hook (owner ruling Q2 2026-12-05: force a
+# manifest-write failure AFTER tar publication by INJECTING A FAULT into the
+# manifest write path, "not by changing permissions... matches the existing
+# instrumented-exception pattern. Disclose it as instrumented"). Absent the env
+# var the hook is inert — production behavior is unchanged from rev-25.
+_TEST_FAULT_AFTER_TAR_ENV = "M0_TEST_FAULT_AFTER_TAR"
+
+
+def _inject_after_tar() -> None:
+    label = os.environ.get(_TEST_FAULT_AFTER_TAR_ENV, "")
+    if label:
+        raise RuntimeError(f"injected fault at manifest publication "
+                           f"('{label}') — instrumented, rev-26")
+
+
 def durable_write(path: Path, obj) -> None:
     """Crash-consistent write (rev-6 ChatGPT re-pin-4 repair 1; rev-7 hardening):
     write a temp file, fsync it, atomically replace the destination, then fsync
@@ -1343,7 +1358,11 @@ def export_wave(a) -> int:
     durable record, a byte divergence between durable store and branch content,
     a DELETED evidence path inside the interval, any net-diff path not covered
     by the per-commit union (merge hole), or an output path inside either store
-    => loud refusal, exit 2, NO artifact written. Read-only against the
+    => loud refusal, exit 2, NO artifact written. ONE disclosed partial state
+    (rev-26, owner ruling Q2): a failure on the manifest path AFTER the tar is
+    published leaves the tar durable, refuses exit 2 naming tar + missing
+    manifest, and never deletes the tar; recovery is a fresh --export-out dir.
+    Read-only against the
     evidence clone, the branch, and the durable store. NO-CLOBBER (rev-25,
     ChatGPT/Claude re-pin-24): a pre-existing tar, manifest, or torn
     .wave-export.part for the interval refuses before any work, and
@@ -1353,8 +1372,16 @@ def export_wave(a) -> int:
     out = Path(a.export_out) if a.export_out else Path(os.getcwd())
     repo = Path(a.repo)
 
+    published_tar: Path | None = None   # rev-26 (owner Q5b): set once the tar
+                                        # is published; refusal text must NOT
+                                        # claim "no artifact written" after it
     def halt(why: str) -> int:
-        log(f"EXPORT-REFUSED: {why} — no artifact written")
+        if published_tar is not None:
+            log(f"EXPORT-REFUSED: {why} — the export tar IS PUBLISHED "
+                f"({published_tar}); the manifest is MISSING — re-export with a "
+                f"fresh --export-out directory")
+        else:
+            log(f"EXPORT-REFUSED: {why} — no artifact written")
         return 2
 
     try:
@@ -1395,15 +1422,23 @@ def export_wave(a) -> int:
     #    atomic-no-clobber (os.link), closing the check-to-write race. --
     export_name = f"wave-export-{ck[:12]}-{hd[:12]}.tar.xz"
     manifest_name = f"wave-manifest-{ck[:12]}-{hd[:12]}.json"
-    for nm in (export_name, manifest_name):
-        if (out_res / nm).exists():
-            return halt(f"refusing to overwrite existing {nm} — an export digest, "
-                        "once published, is immutable; re-export requires a fresh "
-                        "--export-out directory (rev-25 no-clobber)")
-    if (out_res / ".wave-export.part").exists():
-        return halt("partial export (.wave-export.part) present in the output "
-                    "directory — a previous export did not complete; refusing to "
-                    "run over a torn state (rev-25 no-clobber)")
+    # rev-26 (owner ruling Q5a, Claude re-pin-25): Path.exists() RE-RAISES
+    # EACCES (errno.EACCES is not in pathlib's ignore set), and this loop ran
+    # OUTSIDE every try — an unreadable output dir produced exit 1 + traceback
+    # instead of the promised EXPORT-REFUSED exit 2. The whole pre-check is now
+    # OSError-guarded.
+    try:
+        for nm in (export_name, manifest_name):
+            if (out_res / nm).exists():
+                return halt(f"refusing to overwrite existing {nm} — an export digest, "
+                            "once published, is immutable; re-export requires a fresh "
+                            "--export-out directory (rev-25 no-clobber)")
+        if (out_res / ".wave-export.part").exists():
+            return halt("partial export (.wave-export.part) present in the output "
+                        "directory — a previous export did not complete; refusing to "
+                        "run over a torn state (rev-25 no-clobber)")
+    except OSError as e:
+        return halt(f"output directory pre-check failed: {type(e).__name__}: {e}")
 
     # -- per-commit touched-path union (the mechanical commit->record mapping) --
     per_commit = []          # [{sha, date, paths:[{status, path}]}]
@@ -1537,6 +1572,14 @@ def export_wave(a) -> int:
                 pass
         export_sha = hashlib.sha256(tmp.read_bytes()).hexdigest()
         export_bytes = tmp.stat().st_size
+        manifest = {"checkpoint": ck, "head": hd, "exported_at": now(),
+                    "export_name": export_name, "export_sha256": export_sha,
+                    "export_bytes": export_bytes,
+                    "span": index["span"], "record_count": record_count,
+                    "refusal_count": refusal_count, "file_count": len(files),
+                    "note": "authoritative digest/count/span travel in the OWNER'S "
+                            "OWN wave-close dispatch message (§3.6(d') 5(e)); this "
+                            "file is a convenience copy and binds nothing on its own"}
         final = out_res / export_name
         # rev-25 (Claude re-pin-24 required-1): publish by hard-link, NOT
         # os.replace — link(2) fails EEXIST on ANY pre-existing name, so a
@@ -1548,8 +1591,36 @@ def export_wave(a) -> int:
         with open(final, "rb") as _fh:
             os.fsync(_fh.fileno())
         _sync_dir_chain(out_res)
-    except OSError as e:
-        # rev-25 (Claude re-pin-24 required-2): `tmp` stays None until the
+        published_tar = final   # rev-26 (owner Q5b): from THIS point on every
+                                # refusal names the published tar, never claims
+                                # "no artifact written"
+        # rev-26 (owner ruling Q2): the manifest is published by an
+        # ATOMIC-NO-CLOBBER hard-link INSIDE this same try, AFTER the tar's
+        # fsync+dir-sync — so ANY manifest-path failure lands in the handler
+        # below with the tar already durable. The sanctioned recovery is a
+        # fresh --export-out directory; the runner NEVER deletes the orphaned
+        # tar (append-only evidence trail, §3.6(d') 5(a) rev-26).
+        _inject_after_tar()
+        mfinal = out_res / manifest_name
+        mpart = out_res / ".wave-manifest.part"
+        manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+        mpart.write_bytes(manifest_bytes)
+        with open(mpart, "rb") as _mfh:
+            os.fsync(_mfh.fileno())
+        try:
+            os.link(mpart, mfinal)
+        finally:
+            try:
+                mpart.unlink()
+            except OSError:
+                pass
+        _sync_dir_chain(out_res)
+    except (OSError, RuntimeError) as e:
+        # rev-26 (owner ruling Q2): broadened from OSError — the rev-26
+        # manifest-path contract must hold exit 2 for ANY write-stage failure,
+        # including the instrumented RuntimeError fault; an escaping
+        # traceback/exit-1 here would re-break the refused-partial-state
+        # disclosure. rev-25 (Claude re-pin-24 required-2): `tmp` stays None until the
         # path-assignment line; the old bare `tmp.unlink()` here raised
         # UnboundLocalError when the failure happened BEFORE that assignment
         # (mkdir), escaping the handler with exit 1 + traceback instead of the
@@ -1561,15 +1632,6 @@ def export_wave(a) -> int:
                 pass
         return halt(f"export write failed: {type(e).__name__}: {e}")
 
-    manifest = {"checkpoint": ck, "head": hd, "exported_at": now(),
-                "export_name": final.name, "export_sha256": export_sha,
-                "export_bytes": export_bytes,
-                "span": index["span"], "record_count": record_count,
-                "refusal_count": refusal_count, "file_count": len(files),
-                "note": "authoritative digest/count/span travel in the OWNER'S "
-                        "OWN wave-close dispatch message (§3.6(d') 5(e)); this "
-                        "file is a convenience copy and binds nothing on its own"}
-    durable_write(out_res / f"wave-manifest-{ck[:12]}-{hd[:12]}.json", manifest)
     log(f"EXPORT-OK {export_sha} records={record_count} refusals={refusal_count} "
         f"commits={len(commits)} span={per_commit[0]['date']}..{per_commit[-1]['date']} "
         f"out={final}")
