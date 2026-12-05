@@ -1344,7 +1344,11 @@ def export_wave(a) -> int:
     a DELETED evidence path inside the interval, any net-diff path not covered
     by the per-commit union (merge hole), or an output path inside either store
     => loud refusal, exit 2, NO artifact written. Read-only against the
-    evidence clone, the branch, and the durable store."""
+    evidence clone, the branch, and the durable store. NO-CLOBBER (rev-25,
+    ChatGPT/Claude re-pin-24): a pre-existing tar, manifest, or torn
+    .wave-export.part for the interval refuses before any work, and
+    publication is atomic via os.link (EEXIST-safe), so a published digest can
+    never be silently replaced."""
     ck_req, hd_req = a.export_wave
     out = Path(a.export_out) if a.export_out else Path(os.getcwd())
     repo = Path(a.repo)
@@ -1382,6 +1386,24 @@ def export_wave(a) -> int:
         if out_res == root or root in out_res.parents:
             return halt(f"export output {out_res} lies INSIDE the {label} — the "
                         "export must land outside both repositories (§3.6(d') 5(a))")
+
+    # -- rev-25 no-clobber pre-check (ChatGPT re-pin-24 blocking 1 + Claude
+    #    re-pin-24 required-1): a published export digest is immutable once a
+    #    dispatch cites it, so ANY pre-existing artifact for this interval —
+    #    final tar, final manifest, or a torn partial from a crashed run —
+    #    refuses BEFORE the heavy read work. Publication below is additionally
+    #    atomic-no-clobber (os.link), closing the check-to-write race. --
+    export_name = f"wave-export-{ck[:12]}-{hd[:12]}.tar.xz"
+    manifest_name = f"wave-manifest-{ck[:12]}-{hd[:12]}.json"
+    for nm in (export_name, manifest_name):
+        if (out_res / nm).exists():
+            return halt(f"refusing to overwrite existing {nm} — an export digest, "
+                        "once published, is immutable; re-export requires a fresh "
+                        "--export-out directory (rev-25 no-clobber)")
+    if (out_res / ".wave-export.part").exists():
+        return halt("partial export (.wave-export.part) present in the output "
+                    "directory — a previous export did not complete; refusing to "
+                    "run over a torn state (rev-25 no-clobber)")
 
     # -- per-commit touched-path union (the mechanical commit->record mapping) --
     per_commit = []          # [{sha, date, paths:[{status, path}]}]
@@ -1495,6 +1517,7 @@ def export_wave(a) -> int:
              "files": [{k: v for k, v in f.items() if k != "_data"} for f in files]}
     index_bytes = (json.dumps(index, indent=2, sort_keys=True) + "\n").encode()
 
+    tmp = None
     try:
         out_res.mkdir(parents=True, exist_ok=True)
         tmp = out_res / ".wave-export.part"
@@ -1514,16 +1537,28 @@ def export_wave(a) -> int:
                 pass
         export_sha = hashlib.sha256(tmp.read_bytes()).hexdigest()
         export_bytes = tmp.stat().st_size
-        final = out_res / f"wave-export-{ck[:12]}-{hd[:12]}.tar.xz"
-        os.replace(tmp, final)
+        final = out_res / export_name
+        # rev-25 (Claude re-pin-24 required-1): publish by hard-link, NOT
+        # os.replace — link(2) fails EEXIST on ANY pre-existing name, so a
+        # publication lost to the check-to-write race can never silently
+        # clobber a published digest. os.link raises OSError -> refusal below.
+        os.link(tmp, final)
+        tmp.unlink()
+        tmp = None
         with open(final, "rb") as _fh:
             os.fsync(_fh.fileno())
         _sync_dir_chain(out_res)
     except OSError as e:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        # rev-25 (Claude re-pin-24 required-2): `tmp` stays None until the
+        # path-assignment line; the old bare `tmp.unlink()` here raised
+        # UnboundLocalError when the failure happened BEFORE that assignment
+        # (mkdir), escaping the handler with exit 1 + traceback instead of the
+        # promised EXPORT-REFUSED exit 2.
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
         return halt(f"export write failed: {type(e).__name__}: {e}")
 
     manifest = {"checkpoint": ck, "head": hd, "exported_at": now(),

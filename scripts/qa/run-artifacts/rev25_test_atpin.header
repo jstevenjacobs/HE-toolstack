@@ -1,0 +1,13 @@
+CODE-PIN: to-be-parsed-from-git (commit carrying this file; see CODE-PIN note)
+CODE-PIN note: field renamed CODE-PIN per ChatGPT re-pin-10 P1 — the pin
+  recorded here is the SUITE CODE PIN (the commit whose runner/test bytes this
+  run exercised), not the review pin (the later commit that embeds this
+  artifact's counts in the council claim table). Reviewers read the real 40-hex
+  value mechanically: git log -1 --format=%H -- scripts/qa/run-artifacts/rev25_test_atpin.header
+Run context (rev-25): suite executed against the working-tree bytes that were
+  committed unchanged as this commit's scripts/m0-broker-runner.py and
+  scripts/qa/test_broker_p0.py (protocol-only edits landed after the run and
+  do not affect suite behavior). 120 PASS / 0 FAIL / 0 SKIP; 13 P0-45 PASS
+  lines (8 carried legs + 5 rev-25 legs: no-silent-cwd refusal, no-clobber
+  tar, no-clobber manifest, exit-2 with partial path unassigned, manifest-
+  schema lock).

@@ -402,6 +402,85 @@ def scenario_export_wave(check):
         check("P0-45 no-silent-cwd: --export-wave WITHOUT --export-out refuses",
               r5.returncode == 2 and "--export-out is required" in r5.stdout,
               f"rc={r5.returncode} out={r5.stdout[-160:]}")
+
+        # -- rev-25 legs (ChatGPT re-pin-24 blocking 1 + Claude re-pin-24
+        #    required-1/-2): no-clobber publication and the exit-2 contract
+        #    when the write stage fails BEFORE the partial path is assigned. --
+
+        # L1 re-export over a PUBLISHED interval must refuse and preserve bytes
+        first_bytes = tars[0].read_bytes()
+        first_digest = hashlib.sha256(first_bytes).hexdigest()
+        r6 = run_export(ck, hd, out)
+        still = sorted(out.glob("wave-export-*.tar.xz"))
+        ok_l1 = (r6.returncode == 2
+                 and "refusing to overwrite" in (r6.stdout + r6.stderr)
+                 and len(still) == 1 and still[0].read_bytes() == first_bytes
+                 and hashlib.sha256(still[0].read_bytes()).hexdigest() == first_digest)
+        check("P0-45b no-clobber: re-export over a published interval refuses "
+              "exit 2 and the published tar's bytes/digest are UNCHANGED "
+              "(rev-25)", ok_l1,
+              f"rc={r6.returncode} n={len(still)} out={(r6.stdout + r6.stderr)[-160:]}")
+
+        # L2 manifest-only residue for the same interval also refuses
+        out2 = tmp / "n2"; out2.mkdir()
+        (out2 / f"wave-manifest-{ck[:12]}-{hd[:12]}.json").write_text("{}\n")
+        r7 = run_export(ck, hd, out2)
+        ok_l2 = (r7.returncode == 2
+                 and "refusing to overwrite" in (r7.stdout + r7.stderr)
+                 and len(list(out2.iterdir())) == 1)
+        check("P0-45b2 no-clobber manifest residue: pre-existing manifest alone "
+              "refuses, no tar written (rev-25)", ok_l2,
+              f"rc={r7.returncode} files={sorted(p.name for p in out2.iterdir())} "
+              f"out={(r7.stdout + r7.stderr)[-160:]}")
+
+        # L3 torn partial from a crashed run blocks a fresh export
+        out3 = tmp / "n3"; out3.mkdir()
+        (out3 / ".wave-export.part").write_text("torn\n")
+        r8 = run_export(ck, hd, out3)
+        ok_l3 = (r8.returncode == 2
+                 and "torn" in (r8.stdout + r8.stderr)
+                 and len(list(out3.iterdir())) == 1)
+        check("P0-45b3 no-clobber torn partial: .wave-export.part present => "
+              "refuse, refuse to run over torn state (rev-25)", ok_l3,
+              f"rc={r8.returncode} files={sorted(p.name for p in out3.iterdir())} "
+              f"out={(r8.stdout + r8.stderr)[-160:]}")
+
+        # L4 exit-2 CONTRACT on a write-stage failure that happens BEFORE the
+        # partial path is assigned: --export-out names a REGULAR FILE, so the
+        # try's first statement (mkdir) raises FileExistsError — exist_ok=True
+        # only suppresses the existing-DIRECTORY case — with tmp still None.
+        # The rev-24 handler reached bare tmp.unlink() there and died with
+        # UnboundLocalError + exit 1 + traceback; rev-25 must print
+        # EXPORT-REFUSED and exit 2 with NO traceback.
+        out4 = tmp / "n4"; out4.write_text("not a dir\n")
+        r9 = run_export(ck, hd, out4)
+        combined9 = r9.stdout + r9.stderr
+        ok_l4 = (r9.returncode == 2
+                 and "EXPORT-REFUSED" in combined9
+                 and "Traceback" not in combined9
+                 and "UnboundLocalError" not in combined9)
+        check("P0-45c exit-2 contract: write-stage failure with partial path "
+              "UNASSIGNED refuses exit 2, no traceback, no UnboundLocalError "
+              "(rev-25 Claude required-2)", ok_l4,
+              f"rc={r9.returncode} out={combined9[-200:]}")
+
+        # L5 manifest schema = what the sanctioned path actually emits
+        # (owner ruling (b) 2026-12-04: §3.6(d') 5(a) amended TO this schema;
+        # the test pins it so a silent schema drift re-breaks the protocol text)
+        man2 = json.loads(sorted(out.glob("wave-manifest-*.json"))[0].read_text())
+        need = {"checkpoint", "head", "exported_at", "export_name", "export_sha256",
+                "export_bytes", "span", "record_count", "refusal_count",
+                "file_count", "note"}
+        ok_l5 = (need.issubset(man2.keys())
+                 and man2["export_name"] == still[0].name
+                 and man2["export_sha256"] == first_digest
+                 and man2["span"]["commit_count"] == 1
+                 and "OWNER" in man2["note"])
+        check("P0-45d manifest schema: the committed §3.6(d') 5(a) schema is "
+              "exactly the emitted fields, names cross-consistent with the tar "
+              "(rev-25 owner ruling (b))", ok_l5,
+              f"keys={sorted(man2)} name={man2.get('export_name')} "
+              f"sha={man2.get('export_sha256') == first_digest}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
