@@ -1,0 +1,23 @@
+CODE-PIN: to-be-parsed-from-git (commit carrying this file; see CODE-PIN note)
+CODE-PIN note: field renamed CODE-PIN per ChatGPT re-pin-10 P1 — the pin
+  recorded here is the SUITE CODE PIN (the commit whose runner/test bytes this
+  run exercised), not the review pin (the later commit that embeds this
+  artifact's counts in the council claim table). Reviewers read the real 40-hex
+  value mechanically: git log -1 --format=%H -- scripts/qa/run-artifacts/rev12_test_atpin.header
+SUITE-EXIT: 0
+PASS-COUNT: 83
+FAIL-COUNT: 0
+SKIP-COUNT: 0
+RUN-ENV: python3 3.13.5, non-root (uid 10000; no chmod-000 skip), Linux WSL
+RUN-MODE: executed in the working tree of the repository whose committed
+  bytes are the code pin (git add/commit immediately after the run). The
+  claim-table import chain (gen_claim_table_repin12.py, added in the LEDGER
+  commit after this pin) drives a fresh suite run in a git worktree checked
+  out at this exact code pin and re-counts PASS/FAIL/SKIP from that run; the
+  claim table reports both the counts below and the worktree re-run counts,
+  so the equivalence of these bytes to the run inputs is proven twice — not
+  asserted from this header alone.
+GATES: TOTAL 27, FAILS 0 (scripts/qa/gates_v13.py in the same tree; re-counted
+  into the claim-table gates row from scripts/qa/run-artifacts/rev12_gates_atpin.log).
+Q12 DISCLOSURE: branch pushed with PAT PD-toolstack-1<REDACTED-GH-token>; repo currently private.
+SUITE-LOG: rev12_test_atpin.log (same directory; counts re-derived from it).

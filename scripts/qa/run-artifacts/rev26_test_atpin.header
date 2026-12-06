@@ -1,0 +1,46 @@
+SUITE-CODE-PIN: to-be-parsed-from-git (field renamed SUITE-CODE-PIN per owner
+  ruling Q7 at the re-pin-25 result, ledger `DP-W0-rev26-owner-rulings`;
+  renamed from CODE-PIN per ChatGPT re-pin-10 P1)
+SUITE-CODE-PIN note: the runner/test bytes this run exercised are commit
+  9edc2342a30b5da77fb5af474e4646ec86fc52b2 (the rev-26 code pin, pushed
+  2026-12-05). The run started from a CLEAN tree at that commit — the
+  porcelain-clean pin discipline (Q7): `git status --porcelain` output was
+  [] (empty) at run start, recorded in the run meta alongside
+  `SUITE-CODE-PIN: 9edc2342a30b5da77fb5af474e4646ec86fc52b2`. This header
+  and the two logs beside it land in the rev-26 ARTIFACT COMMIT (a direct
+  child of the code pin) because the code pin was pushed before the run
+  happened — disclosed containment. Byte-identity between the code pin and
+  this header's commit for the two executed files is mechanically checkable:
+  `git diff 9edc2342a30b5da77fb5af474e4646ec86fc52b2 <this-commit> -- scripts/m0-broker-runner.py scripts/qa/test_broker_p0.py`
+  must be EMPTY. Reviewers read pins mechanically:
+  git log -1 --format=%H -- scripts/qa/run-artifacts/rev26_test_atpin.header
+  returns the artifact commit (file-introducing commit); the SUITE CODE PIN
+  is the 40-hex named above and verified by the byte-identity diff.
+Run environment: started 2026-12-06T00:19:29Z; uid=10000 (non-root — the
+  P0-45g EACCES pre-check leg requires non-root by its own label);
+  Python 3.13.5; git status --porcelain = [] (clean per Q7).
+Run context (rev-26): suite executed against the bytes committed as commit
+  9edc2342a30b5da77fb5af474e4646ec86fc52b2's scripts/m0-broker-runner.py and
+  scripts/qa/test_broker_p0.py (protocol-only edits landed after the run and
+  do not affect suite behavior). 123 PASS / 0 FAIL / 0 SKIP; 16 P0-45 PASS
+  lines (13 carried legs + 3 rev-26 legs: post-tar manifest-fault refusal
+  that names the published tar, does NOT delete it, and reports
+  consistency-check=unknown with commit_count never assigned (Q2/Q5b);
+  orphan-preserving recovery — re-export over an orphaned tar refuses exit 2
+  preserving it, a fresh --export-out completes tar+manifest (Q2 sanctioned
+  recovery); unreadable-export-dir pre-check refuses exit 2 with no
+  traceback (Q5a)).
+Schema leg amendment (owner ruling Q1): the P0-45 manifest schema leg now
+  asserts the EMITTED key set via the suite's local eleven-key emitted-set
+  assertion (the test file's own expected-keys check — no symbol named
+  EXPECTED_KEYS exists at the pin; corrected honestly before commit) —
+  checkpoint, head, exported_at, export_name, export_sha256, export_bytes,
+  span, record_count, refusal_count, file_count, note — replacing the
+  rev-24 aspirational manifest-fields block; the protocol §3.6(d') 5(a)
+  clause carries the same eleven keys and the P1-1 DISCLOSURE (rev-26).
+Allow-list carry: `scripts/m0-broker-setup.sh`, `scripts/m0-broker-revoke-keys.sh`,
+  `scripts/qa/gates_v13.py` byte-identical to round-07 pin
+  132c92a63ebd45236debc603941f849bf48790d2 (carry chain:
+  `DP-W0-rev24-owner-rulings` → `DP-W0-rev25-owner-rulings` →
+  `DP-W0-rev26-owner-rulings`); runner + test suite changed BY RULING.
+Advisers: read and critique.
