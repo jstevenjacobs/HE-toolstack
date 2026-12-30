@@ -15,7 +15,13 @@ the owner executes it (owner-hand, post phase 1 — `m0broker` home must exist).
   - lines 323/353-358: `ssh-keygen -Y verify -f <allowed_signers> -I <owner_principal> -n file -s <sig>`, stdin = plan bytes. Namespace is `file` (protocol line 188 concurs).
   - lines 342/359-366: missing OR failing signature ⇒ plan stays PENDING (never terminal). Provisioning may therefore safely lag phase 1.
   - lines 82-83 + 335: plan + sig are read at `<repo>/workflows/m0-plans/open.json{,.sig}` where `repo` defaults to the broker's **evidence** checkout (`/opt/m0-broker/evidence`, line 1643) — the signed pair must live in the EVIDENCE repo (evidence-m0-exports branch), not only the review repo.
-- Setup script (sha256 07527836…): writes NEITHER `.m0-broker.json` keys NOR the signers file — owner-side provisioning, confirmed by grep of the pinned bytes.
+- Setup script (sha256 `bd2854dd735c9f0425ef221bbcf71d43ccd99ebd28f3d493bdf1fc1353051390` —
+  computed live; byte-identical at `36f5b47d` and `9edc2342`; the `07527836…` prefix that
+  appeared in earlier drafts/ledger rows was a mis-recorded re-pin-23 frozen-blob set,
+  NOT this script — see ledger erratum row): writes NEITHER `.m0-broker.json` keys NOR
+  the signers file — owner-side provisioning, confirmed by grep of the pinned bytes.
+  Invocation (usage line 19): `sudo ./m0-broker-setup.sh <repo-checkout-path>`;
+  phase 2: same script + `--confirm-cutover`.
 - Protocol lines 537-539: the council re-runs `ssh-keygen -Y verify` itself against the owner's pinned key — the signers file content must be publicly consistent (it is public-key material).
 
 ## Owner key (pinned by the R3 amendment, c175993)
