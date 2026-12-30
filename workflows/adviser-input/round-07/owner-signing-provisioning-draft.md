@@ -1,6 +1,7 @@
-# Owner signing provisioning — DRAFT for owner review (not yet an act)
+# Owner signing provisioning — APPROVED draft (owner review 2026-12-07)
 
-Status: DRAFT. Derived 2026-12-07 from the pinned consumers only; every claim below
+Status: APPROVED with choices 1-2 ruled (see Owner choices); choice 3 (timing) open.
+Derived 2026-12-07 from the pinned consumers only; every claim below
 was re-run against `9edc2342` bytes. Closes the drafting half of
 DP-W0-allowed-signers-gap and DP-W0-signing-gap. Nothing here is provisioned until
 the owner executes it (owner-hand, post phase 1 — `m0broker` home must exist).
@@ -73,11 +74,35 @@ the proven P0-b pattern. The signing gap closes as follows: no script signs plan
 DESIGN (owner authoring = one per approval/ruling/signature per protocol §3.1); the
 gap was purely the missing documented procedure, now recorded here.
 
-## Open choices for the owner (not decided by this draft)
+## Owner choices (ruled 2026-12-07)
 
-1. Principal string: `steven@JSJ-Office` chosen because it is the key's own comment; any
-   string is legal if identical in Artifacts A and B (exact match, no wildcard).
-2. Whether to also mirror open.json{,.sig} into the review repo for council raw-fetch
-   convenience (protocol 537 wording reads naturally against the evidence repo).
-3. Timing: provisioning can happen any time after phase 1; plans PENDING until then is
-   the designed, non-terminal state.
+1. RESOLVED — principal string `steven@JSJ-Office` approved by owner ("Principal string
+   'steven@JSJ-Office' is good"); identical in Artifacts A and B, exact match, no wildcard.
+2. RESOLVED — mirroring YES ("Yes, mirror into the review repo"). open.json{,.sig} is
+   published to BOTH repos: the EVIDENCE repo exports branch is the canonical copy the
+   broker reads; the review repo carries a byte-identical mirror for council raw-fetch
+   and durability. Byte-identical copies verify against the same signature — the
+   signature covers the plan bytes, not the path. Per plan, after Artifact C produces
+   the pair (owner-hand):
+
+       # canonical (evidence repo, branch the broker checks out):
+       gh api repos/jstevenjacobs/HE-toolstack-evidence/contents/workflows/m0-plans/open.json -X PUT \
+         -f branch=evidence-m0-exports -f message="plan: <id>" \
+         -f content="$(base64 -w0 workflows/m0-plans/open.json)"
+       gh api repos/jstevenjacobs/HE-toolstack-evidence/contents/workflows/m0-plans/open.json.sig -X PUT \
+         -f branch=evidence-m0-exports -f message="plan-sig: <id>" \
+         -f content="$(base64 -w0 workflows/m0-plans/open.json.sig)"
+
+       # mirror (review repo working branch; merge-onward stays merge-only):
+       gh api repos/jstevenjacobs/HE-toolstack/contents/workflows/m0-plans/open.json -X PUT \
+         -f branch=dp/round-07-m0-interview -f message="plan (mirror): <id>" \
+         -f content="$(base64 -w0 workflows/m0-plans/open.json)"
+       gh api repos/jstevenjacobs/HE-toolstack/contents/workflows/m0-plans/open.json.sig -X PUT \
+         -f branch=dp/round-07-m0-interview -f message="plan-sig (mirror): <id>" \
+         -f content="$(base64 -w0 workflows/m0-plans/open.json.sig)"
+
+3. OPEN — timing; owner decision pending. Hard dependencies (mechanical, from pinned
+   bytes): Artifacts A+B require the `m0broker` home, which phase 1 creates (by the
+   deploy-key step the home exists — setup.sh line ~100 already writes into it);
+   Artifact C signing happens per-plan whenever a plan is issued; broker behavior is
+   safe (PENDING) at any point in between.
