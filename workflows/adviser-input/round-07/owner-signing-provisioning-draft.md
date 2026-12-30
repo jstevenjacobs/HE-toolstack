@@ -1,6 +1,7 @@
-# Owner signing provisioning — APPROVED draft (owner review 2026-12-07)
+# Owner signing provisioning — RULED artifact (owner review 2026-12-07)
 
-Status: APPROVED with choices 1-2 ruled (see Owner choices); choice 3 (timing) open.
+Status: FULLY RULED — all three owner choices decided (see Owner choices). A+B are
+scheduled as manual act 1b (post phase 1); C is per-plan. Nothing provisioned yet.
 Derived 2026-12-07 from the pinned consumers only; every claim below
 was re-run against `9edc2342` bytes. Closes the drafting half of
 DP-W0-allowed-signers-gap and DP-W0-signing-gap. Nothing here is provisioned until
@@ -101,8 +102,10 @@ gap was purely the missing documented procedure, now recorded here.
          -f branch=dp/round-07-m0-interview -f message="plan-sig (mirror): <id>" \
          -f content="$(base64 -w0 workflows/m0-plans/open.json.sig)"
 
-3. OPEN — timing; owner decision pending. Hard dependencies (mechanical, from pinned
-   bytes): Artifacts A+B require the `m0broker` home, which phase 1 creates (by the
-   deploy-key step the home exists — setup.sh line ~100 already writes into it);
-   Artifact C signing happens per-plan whenever a plan is issued; broker behavior is
-   safe (PENDING) at any point in between.
+3. RESOLVED — timing ruled by owner 2026-12-07: "I accept your recommendation, after
+   phase 1". Artifacts A+B execute as MANUAL ACT 1b — immediately after phase 1
+   completes, before any `--verify` pre-flight and before the first plan issuance.
+   Completion evidence into the phase-1 pack: sha256 of the signers file + `cat` of the
+   resulting `.m0-broker.json`. Mechanical background (unchanged): A+B require the
+   `m0broker` home, which phase 1 creates (setup.sh line ~100 already writes into it);
+   Artifact C remains per-plan, not setup.
