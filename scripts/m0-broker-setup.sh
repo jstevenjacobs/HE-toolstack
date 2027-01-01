@@ -40,10 +40,19 @@ if [[ $PHASE == --confirm-cutover ]]; then
                 /etc/systemd/system/m0-broker.service | head -1)
   UNIT_STATE=$(sed -n 's/^ExecStartPre=.*--state-dir \([^ ]*\).*/\1/p' \
                /etc/systemd/system/m0-broker.service | head -1)
-  [[ -n $UNIT_MIRROR ]] || { echo "ABORT: provisioned unit has no --halt-mirror-dir — re-run phase 1 with the rev-13 setup script"; exit 1; }
-  sudo -u "$BROKER" /usr/bin/python3 /opt/m0-broker/runner.py --verify \
-    --state-dir "$UNIT_STATE" --halt-mirror-dir "$UNIT_MIRROR" || {
-    echo "ABORT: broker self-verify failed — Hermes keeps access until it passes"; exit 1; }
+  if [[ -n $UNIT_MIRROR ]]; then
+    sudo -u "$BROKER" /usr/bin/python3 /opt/m0-broker/runner.py --verify \
+      --state-dir "$UNIT_STATE" --halt-mirror-dir "$UNIT_MIRROR" || {
+      echo "ABORT: broker self-verify failed — Hermes keeps access until it passes"; exit 1; }
+  else
+    # rev-27 (owner ruling 2026-12-31): the unit was provisioned WITHOUT an
+    # independent mirror (marker-only degraded mode is legal on single-device
+    # hosts); self-verify with the unit's state path alone.
+    echo "note: unit carries no --halt-mirror-dir (marker-only mode, rev-27 owner ruling)"
+    sudo -u "$BROKER" /usr/bin/python3 /opt/m0-broker/runner.py --verify \
+      --state-dir "$UNIT_STATE" || {
+      echo "ABORT: broker self-verify failed — Hermes keeps access until it passes"; exit 1; }
+  fi
   # HARD gate: Docker group membership proven for the account actually running.
   id -nG "$BROKER" | grep -qw docker || { echo "ABORT: $BROKER lacks docker group"; exit 1; }
   # Owner-visible revocation ledger: every credential in every authorized_keys.
@@ -109,18 +118,25 @@ if [[ ! -f /home/$BROKER/.ssh/id_ed25519 ]]; then
   echo "Then PROVE push works: sudo -u $BROKER git ls-remote $EVID"
 fi
 [[ -f /home/$BROKER/.m0-evidence-remote ]] || echo "$EVID" > /home/$BROKER/.m0-evidence-remote
-# rev-12 (ChatGPT re-pin-10 P0): the independent durable halt mirror MUST be
-# provisioned, not left optional. Separate top-level path on a DIFFERENT
-# filesystem (runner --verify enforces st_dev difference + writability; if this
-# directory shares a filesystem with the state root, verify FAILS and the owner
-# must mount a separate volume — fail-closed provisioning, no silent default).
-# rev-13 (ChatGPT re-pin-11 P1 / Claude NB): owner runbook must name a REAL
-# separate volume for M0_HALT_MIRROR (e.g. its own partition/LVM volume/
-# mounted disk, device distinct from the state root's device). /dev/shm and
-# tmpfs-on-same-device are NOT acceptable production mirrors — same host,
-# same RAM-backed fate, and tmpfs is wiped on reboot.
-HALT_MIRROR="${M0_HALT_MIRROR:-/var/lib/m0-broker-halt}"
-install -m 0750 -d -o "$BROKER" -g "$BROKER" "$HALT_MIRROR"
+# OWNER RULING 2026-12-31 (protocol rev-27): the independent halt mirror is
+# OPTIONAL. JSJ-OFFICE carries ONE storage device (a mirrored NVMe pair
+# presenting as a single filesystem); a second independent volume is
+# physically impossible there, so the rev-12/rev-13 mandate (history below)
+# could never be met on the only deployment target. M0_HALT_MIRROR unset is
+# now a LEGAL DEGRADED MODE: the accounting-halt marker lives only in the
+# state root, the unit carries no mirror flags, and the runner logs MIRROR-
+# OPTIONAL-UNCONFIGURED on every pass (a state-filesystem failure can erase
+# ledger AND halt marker together — owner-accepted). A CONFIGURED mirror keeps
+# every rev-12/rev-13 requirement UNCHANGED: a real durable volume on a
+# SEPARATE filesystem (st_dev), never /dev/shm or tmpfs, sentinel + identity
+# provisioning, per-pass gate, ExecStartPre --verify. An independent mirror is
+# optional; a fake one is not.
+HALT_MIRROR="${M0_HALT_MIRROR:-}"
+if [[ -z "$HALT_MIRROR" ]]; then
+  echo "MIRROR-OPTIONAL-UNCONFIGURED: M0_HALT_MIRROR unset — marker-only degraded durability (owner ruling 2026-12-31, protocol rev-27); a state-filesystem failure can erase ledger AND halt marker together"
+else
+  install -m 0750 -d -o "$BROKER" -g "$BROKER" "$HALT_MIRROR"
+fi
 # rev-13 (ChatGPT re-pin-11 P1 repair 2): mkdir at a mountpoint ≠ independent
 # storage. If the owner pointed M0_HALT_MIRROR at a directory under a mount
 # point that is NOT actually mounted, the mirror silently shares the state
@@ -128,7 +144,7 @@ install -m 0750 -d -o "$BROKER" -g "$BROKER" "$HALT_MIRROR"
 # when st_dev says the two paths are on the same filesystem.
 STATE_DIR=/opt/m0-broker/state
 install -m 0750 -d -o "$BROKER" -g "$BROKER" "$STATE_DIR"
-if [[ $(stat -c %d "$HALT_MIRROR") -eq $(stat -c %d "$STATE_DIR") ]]; then
+if [[ -n "$HALT_MIRROR" ]] && [[ $(stat -c %d "$HALT_MIRROR") -eq $(stat -c %d "$STATE_DIR") ]]; then
   echo "ABORT: M0_HALT_MIRROR ($HALT_MIRROR) and state dir ($STATE_DIR) are on the SAME filesystem (st_dev $(stat -c %d "$HALT_MIRROR")). A correlated storage failure would kill both durable copies."
   echo "Mount a REAL separate volume at $HALT_MIRROR (own partition/LVM volume/disk — NOT /dev/shm or tmpfs on the same host memory) and re-run phase 1."
   exit 1
@@ -170,11 +186,15 @@ TOK=$(sed -n 's/^M0_MIRROR_IDENTITY=//p' "$ENV_FILE" | head -1)
 # vanishes with the volume and the gate halts (expected token recorded, no
 # sentinel) — never silently re-provisioning into whatever fs answers at the
 # path.
-if ! sudo -u "$BROKER" sh -c "umask 077; printf 'HE-toolstack M0 halt-mirror independence sentinel (rev-15). Identity token: %s\n' '$TOK' > '$HALT_MIRROR/.m0-mirror-independent' && sync '$HALT_MIRROR/.m0-mirror-independent'"; then
-  echo "ABORT: cannot provision the independence sentinel in $HALT_MIRROR — mirror not usable by the broker account."
-  exit 1
+if [[ -n "$HALT_MIRROR" ]]; then
+  if ! sudo -u "$BROKER" sh -c "umask 077; printf 'HE-toolstack M0 halt-mirror independence sentinel (rev-15). Identity token: %s\n' '$TOK' > '$HALT_MIRROR/.m0-mirror-independent' && sync '$HALT_MIRROR/.m0-mirror-independent'"; then
+    echo "ABORT: cannot provision the independence sentinel in $HALT_MIRROR — mirror not usable by the broker account."
+    exit 1
+  fi
+  echo "sentinel: $HALT_MIRROR/.m0-mirror-independent provisioned with the expected identity (rev-15 per-pass gate anchor)"
+else
+  echo "sentinel: none — no independent mirror configured (legal degraded mode, rev-27 owner ruling)"
 fi
-echo "sentinel: $HALT_MIRROR/.m0-mirror-independent provisioned with the expected identity (rev-15 per-pass gate anchor)"
 # systemd unit (the thing that makes 'not a daemon' false).
 cat > /etc/systemd/system/m0-broker.service <<EOF
 [Unit]
@@ -192,11 +212,15 @@ Group=$BROKER
 # rev-15: the expected mirror identity token (recorded OUTSIDE the mirror)
 # reaches both ExecStartPre (--verify) and the daemon via this env file.
 EnvironmentFile=$ENV_FILE
-# rev-13 (ChatGPT re-pin-11 P1 repair 2 / Claude blocking): systemd cannot even
+# rev-13 (ChatGPT re-pin-11 P1 repair 2 / Claude blocking), AMENDED by OWNER
+# RULING 2026-12-31 (rev-27): WITH A CONFIGURED MIRROR systemd cannot even
 # START the daemon with a missing/invalid mirror — --verify runs as
 # ExecStartPre with the SAME state+mirror paths the daemon uses. The runner
-# additionally refuses dispatch inside run_pass with an unprovisioned mirror
-# (startup check), so BOTH enforcement points are closed.
+# additionally refuses dispatch inside run_pass for a configured-but-invalid
+# mirror, so BOTH enforcement points stay closed. An UNSET mirror is legal
+# degraded (marker-only) mode: setup strips the mirror flags and
+# RequiresMountsFor from the generated unit and --verify validates the state
+# path alone.
 ExecStartPre=/usr/bin/python3 /opt/m0-broker/runner.py --verify --state-dir $STATE_DIR --halt-mirror-dir $HALT_MIRROR
 ExecStart=/usr/bin/python3 /opt/m0-broker/runner.py --daemon --halt-mirror-dir $HALT_MIRROR
 Restart=on-failure
@@ -206,6 +230,16 @@ ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=/opt/m0-broker $HALT_MIRROR
 EOF
+# OWNER RULING 2026-12-31 (protocol rev-27): with NO independent mirror
+# configured, strip the (here-expanded, now empty-valued) mirror wiring from
+# the generated unit so systemd starts cleanly in marker-only degraded mode.
+# The heredoc above keeps the rev-13 unit bytes for the CONFIGURED case.
+if [[ -z "$HALT_MIRROR" ]]; then
+  sed -i -e '/^RequiresMountsFor=$/d' \
+         -e 's| --halt-mirror-dir$||' \
+         -e 's|ReadWritePaths=/opt/m0-broker *$|ReadWritePaths=/opt/m0-broker|' \
+         /etc/systemd/system/m0-broker.service
+fi
 systemctl daemon-reload
 systemctl enable --now m0-broker   # script starts it; active is a cutover gate
 echo
@@ -215,7 +249,7 @@ echo "  2. enable branch protection on the evidence repo (append-only path rule)
 echo "  3. clone the evidence repo for the broker (rev-13: the unit's ExecStartPre"
 echo "     --verify REQUIRES the clone — until it exists the unit stays failed:"
 echo "       sudo -u $BROKER git clone $EVID /opt/m0-broker/evidence)"
-echo "  4. verify service: systemctl status m0-broker && sudo -u $BROKER /opt/m0-broker/runner.py --verify --state-dir $STATE_DIR --halt-mirror-dir $HALT_MIRROR"
+echo "  4. verify service: systemctl status m0-broker && sudo -u $BROKER /opt/m0-broker/runner.py --verify --state-dir $STATE_DIR ${HALT_MIRROR:+--halt-mirror-dir $HALT_MIRROR}"
 echo "  5. run phase 2: sudo $0 $REPO --confirm-cutover"
 echo "     (lists all credentials; re-run with M0_CUTOVER_CONFIRMED=yes to execute)"
 echo "  6. prove revocation from the container + run §3.6 tests (a)-(d)"

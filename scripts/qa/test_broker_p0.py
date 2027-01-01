@@ -1805,9 +1805,9 @@ def main():
         #           process (latch reset, real subprocess) refuses ALL dispatch
         #           rc 4 on the mirror alone; owner clears -> dispatches again;
         #           setup unit pins RestartPreventExitStatus=4.
-        #   P0-22l  --verify ENFORCES an independent mirror (absent / equal /
-        #           same-st_dev all fail verification) — §3.3's stop survives a
-        #           restart only because provisioning requires the mirror.
+        #   P0-22l  --verify ENFORCES an independent mirror WHEN CONFIGURED
+        #           (equal / same-st_dev FAIL verification); UNSET verifies OK
+        #           with a loud note — rev-27 owner ruling, single-device host.
         #   P0-22m  unreadable mirror (Path.exists -> OSError) is a halt, not a
         #           miss: fail closed (Claude re-pin-10 non-blocking).
         # ==================================================================
@@ -2177,11 +2177,13 @@ def main():
               f"fresh={fresh22k.returncode}/{fresh22k.cycles} r2={mk22k2.exists()} "
               f"cleared={fresh22k2.returncode}/{fresh22k2.cycles}")
 
-        # ---- P0-22l: --verify ENFORCES the mirror (ChatGPT re-pin-10 P0) ----
-        # §3.3's bounded-residual claim is only true of what setup actually
-        # PROVISIONS. --verify must therefore FAIL when the mirror is
-        # unconfigured, equal to the state dir, or shares its filesystem
-        # (st_dev) — a correlated storage failure would kill both stores.
+        # ---- P0-22l: --verify gate, rev-27 owner-ruling semantics -----------
+        # §3.3's bounded-residual claim describes only what setup provisions.
+        # OWNER RULING 2026-12-31 (rev-27, single-device host): an UNSET mirror
+        # is a LEGAL DEGRADED MODE — --verify passes it with a loud named note.
+        # A CONFIGURED mirror must still be independent: equal to the state dir
+        # or same-st_dev FAILs verification (a correlated storage failure would
+        # kill both stores); a separate-filesystem mirror verifies OK.
         fresh22l0 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
                                "--halt-mirror-dir", str(mirror22k))
         fresh22l1 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
@@ -2190,13 +2192,17 @@ def main():
                                "--halt-mirror-dir", str(state22k))
         fresh22l3 = run_broker(tmp, home, "--verify", "--state-dir", str(state22k),
                                "--halt-mirror-dir", str(Path(tmp) / "state22k-samefs"))
-        check("P0-22l --verify refuses a deployment without an INDEPENDENT halt "
-              "mirror: unconfigured, equal-to-state-dir, and same-st_dev mirror "
-              "each FAIL verification (exit 1, loud named reason); a separate-"
-              "filesystem mirror verifies OK (exit 0) — §3.3's cross-restart stop "
-              "is a provisioning requirement, not an owner option",
+        check("P0-22l --verify enforces an INDEPENDENT halt mirror WHEN one is "
+              "configured (rev-27 owner ruling 2026-12-31: an UNSET mirror is a "
+              "legal degraded mode on single-device hosts — verifies OK with a "
+              "loud MIRROR-OPTIONAL-UNCONFIGURED note); equal-to-state-dir and "
+              "same-st_dev mirrors each still FAIL verification (exit 1, loud "
+              "named reason); a separate-filesystem mirror verifies OK (exit 0) "
+              "— an independent mirror is optional, a fake one is not",
               fresh22l0.returncode == 0 and "VERIFY OK" in fresh22l0.stdout
-              and fresh22l1.returncode == 1 and "not configured" in fresh22l1.stdout
+              and fresh22l1.returncode == 0
+              and "VERIFY NOTE (MIRROR-OPTIONAL-UNCONFIGURED)" in fresh22l1.stdout
+              and "VERIFY OK" in fresh22l1.stdout
               and fresh22l2.returncode == 1 and "not independent" in fresh22l2.stdout
               and fresh22l3.returncode == 1 and "shares filesystem" in fresh22l3.stdout,
               f"v0={fresh22l0.returncode} v1={fresh22l1.returncode} "
@@ -2242,13 +2248,14 @@ def main():
               and not mk22m.exists(),
               f"e={exit22m} log={_buf22m.getvalue()[-220:]}")
 
-        # ---- P0-22n: START-TIME mirror gate (rev-13 repair 2b) --------------
-        # A FRESH process whose mirror config is missing (or equal to the state
-        # root) dispatches NOTHING and exits 4 BEFORE any fetch: provisioning an
-        # independent mirror is part of the deployment, and losing the config
-        # fails closed instead of running unprotected. With the config restored,
-        # the same queue dispatches normally — the gate is a provisioning
-        # enforcement, not a permanent stop.
+        # ---- P0-22n: START-TIME mirror gate (rev-27 owner-ruling semantics) -
+        # OWNER RULING 2026-12-31: the host carries ONE storage device, so an
+        # UNSET mirror is legal degraded mode — the pass PROCEEDS (dispatches,
+        # loud MIRROR-OPTIONAL-UNCONFIGURED line). A mirror EQUAL to the state
+        # root still halts fail-closed rc 4 before any dispatch (MIRROR-CONFIG-
+        # INVALID): an independent mirror is optional, a fake one is not. A
+        # distinct configured mirror passes the gate and keeps the full
+        # rev-13..rev-17 machinery unchanged.
         state22n = Path(tmp) / "state22n"
         argv22n = ["touch", str(Path(tmp) / "marker22n")]
         write_plan(clone, [argv22n])
@@ -2261,18 +2268,19 @@ def main():
         marker_after_gate = (Path(tmp) / "marker22n").exists()  # capture BEFORE the restore run
         gate_n3 = run_broker(tmp, home, "--once", "--state-dir", str(state22n),
                              "--halt-mirror-dir", str(MIRRORROOT / "mirror22n"))
-        check("P0-22n rev-13 start-time gate: a fresh process with the mirror "
-              "UNCONFIGURED or EQUAL to the state root refuses the pass rc 4 "
-              "(MIRROR-CONFIG-UNPROVISIONED, zero decision lines, child never "
-              "runs); the same queue dispatches normally once a distinct mirror "
-              "is configured (ChatGPT re-pin-11 repair 2 / Claude blocking)",
-              gate_n1.returncode == 4 and gate_n1.cycles == 0
-              and "MIRROR-CONFIG-UNPROVISIONED" in gate_n1.stdout
+        check("P0-22n rev-27 start-time gate: an UNCONFIGURED mirror is legal "
+              "degraded mode — dispatch proceeds (rc 0, cycles 1, child ran, "
+              "loud MIRROR-OPTIONAL-UNCONFIGURED line); a mirror EQUAL to the "
+              "state root still refuses the pass rc 4 (MIRROR-CONFIG-INVALID, "
+              "zero decision lines); a distinct mirror passes the gate (owner "
+              "ruling 2026-12-31 supersedes the rev-13 unset-mirror halt)",
+              gate_n1.returncode == 0 and gate_n1.cycles == 1
+              and "MIRROR-OPTIONAL-UNCONFIGURED" in gate_n1.stdout
+              and marker_after_gate
               and gate_n2.returncode == 4 and gate_n2.cycles == 0
-              and not marker_after_gate
-              and gate_n3.returncode == 0 and gate_n3.cycles == 1
-              and (Path(tmp) / "marker22n").exists(),
-              f"n1={gate_n1.returncode}/{gate_n1.cycles} "
+              and "MIRROR-CONFIG-INVALID" in gate_n2.stdout
+              and gate_n3.returncode == 0 and gate_n3.cycles == 0,
+              f"n1={gate_n1.returncode}/{gate_n1.cycles} mk={marker_after_gate} "
               f"n2={gate_n2.returncode}/{gate_n2.cycles} "
               f"n3={gate_n3.returncode}/{gate_n3.cycles}")
 
@@ -2381,6 +2389,45 @@ def main():
               f"ann={ann22p} me={mirror_empty22p} "
               f"fresh={fresh22p.returncode}/{fresh22p.cycles} "
               f"log={_buf22p.getvalue()[-160:]}")
+
+        # ---- P0-22y: MARKER-ONLY MODE STILL FAILS CLOSED (rev-27 owner ------
+        # ruling). With NO independent mirror configured (the legal degraded
+        # mode on the single-device host), the state-root accounting-halt
+        # marker ALONE must stop a FRESH process: rc 4, zero dispatch, child
+        # never runs — removing the mirror removes a COPY of the stop, never
+        # the stop itself. Second leg: after the owner deletes the marker
+        # (repair), the same no-mirror command dispatches normally, proving the
+        # halt was marker-driven and OPTIONAL-mode dispatch never depended on
+        # the mirror existing.
+        state22y = Path(tmp) / "state22y"
+        state22y.mkdir(parents=True)
+        (state22y / "accounting-halt.json").write_text(
+            '{"reason": "fixture: rev-27 P0-22y marker-only durability"}')
+        marker22y = Path(tmp) / "marker22y"
+        argv22y = ["touch", str(marker22y)]
+        write_plan(clone, [argv22y]); sign_plan_authority(tmp, key)
+        enqueue(clone, [{"id": "r22y", "argv": argv22y}])
+        y1 = run_broker(tmp, home, "--once", "--state-dir", str(state22y),
+                        "--halt-mirror-dir", "")   # EXPLICIT unset
+        mk_after_y1 = marker22y.exists()   # snapshot BEFORE any repair run
+        y2 = None
+        if y1.returncode == 4:
+            (state22y / "accounting-halt.json").unlink()   # owner repair
+            y2 = run_broker(tmp, home, "--once", "--state-dir", str(state22y),
+                           "--halt-mirror-dir", "")   # EXPLICIT unset
+        check("P0-22y rev-27 marker-only mode: with no mirror configured, a "
+              "durable state-root accounting halt stops a fresh process rc 4 "
+              "with zero dispatch (MIRROR-OPTIONAL-UNCONFIGURED named, child "
+              "never runs); after the owner removes the marker the same "
+              "no-mirror pass dispatches normally (rc 0, cycles 1) — the stop "
+              "never depended on the mirror",
+              y1.returncode == 4 and y1.cycles == 0 and not mk_after_y1
+              and "ACCOUNTING-HALT" in y1.stdout
+              and "MIRROR-OPTIONAL-UNCONFIGURED" in y1.stdout
+              and y2 is not None and y2.returncode == 0 and y2.cycles == 1
+              and marker22y.exists(),
+              f"y1={y1.returncode}/{y1.cycles} mk1={mk_after_y1} "
+              f"y2={y2} mk2={marker22y.exists()}")
 
         # ---- P0-22q: PER-PASS mirror independence (rev-14, ChatGPT
         # re-pin-12 new P1). Every run below is a FRESH PROCESS via

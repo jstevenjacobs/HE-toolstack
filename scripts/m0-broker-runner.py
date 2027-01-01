@@ -618,192 +618,205 @@ def run_pass(a, allowed_signers: Path, L: Ledger) -> int:
     """One fetch/process/publish cycle. Returns 0 ok, 2 fetch/reset failure,
     3 publication still pending (caller retries or exits), 4 accounting halt
     (rev-12: fail-closed stop — supervisor must NOT auto-restart)."""
-    # rev-13 (ChatGPT re-pin-11 P1 deployment safety + Claude blocking):
-    # START-TIME ENFORCEMENT inside the dispatch path itself, not only in
-    # --verify. A pass with a MISSING mirror config, or a mirror equal to the
-    # state root, dispatches NOTHING and returns the accounting-halt status —
-    # provisioning an independent mirror is part of the deployment, and a
-    # supervisor (or --once invocation) that lost the config fails closed
-    # instead of running unprotected. The provisioned systemd unit additionally
-    # runs '--verify --halt-mirror-dir <same path>' as ExecStartPre (setup
-    # script), so systemd cannot even start the daemon with an invalid mirror.
-    # rev-14: THIS gate now carries the full independence invariant too (mirror
-    # sentinel st_dev vs the state root, provisioned at first contact), so the
-    # property is enforced per pass; --verify keeps its own pre-mount probe
-    # (mkdir + write + st_dev compare) for the service-start check.
+    # rev-13 config gate, AMENDED BY OWNER RULING 2026-12-31 (protocol
+    # rev-27) — see the gate below: an UNSET mirror is now a legal degraded
+    # mode on single-device hosts (marker-only durable halt, loud per-pass
+    # note, dispatch proceeds); a mirror EQUAL to the state root still HALTS
+    # every pass BEFORE any fetch/gpg/marker/spawn work; a CONFIGURED mirror
+    # keeps the FULL rev-13..rev-17 machinery (identity token, provisioning
+    # check, per-pass sentinel st_dev gate) unchanged, and --verify plus
+    # RequiresMountsFor stay wired into the service unit for that case.
+    # (history: the pre-rev-27 gate halted every pass on an unset mirror —
+    # unsatisfiable on JSJ-OFFICE, whose only storage is one NVMe RAID-1
+    # pair presenting as a single filesystem.)
     _mir_cfg = getattr(L, "halt_mirror_dir", "")
-    if not _mir_cfg or Path(_mir_cfg) == Path(L.root):
-        log("MIRROR-CONFIG-UNPROVISIONED: halt mirror missing or equal to state "
-            "root — this pass dispatches NOTHING (rev-13 fail-closed; remedy: "
-            "provision a separate-volume mirror and re-run setup --verify)")
+    # OWNER RULING 2026-12-31 (protocol rev-27): the independent halt mirror
+    # is OPTIONAL. Semantics:
+    #   * UNSET  — legal degraded mode: the state-root accounting-halt marker
+    #     is the sole durable stop; every pass logs MIRROR-OPTIONAL-
+    #     UNCONFIGURED. Residual (owner-accepted): a state-filesystem failure
+    #     can erase ledger AND halt marker together.
+    #   * SET    — every rev-13..rev-17 requirement below applies UNCHANGED.
+    #   * SET == state root — still fail-closed (MIRROR-CONFIG-INVALID): an
+    #     independent mirror is optional; a fake one is not.
+    if not _mir_cfg:
+        log("MIRROR-OPTIONAL-UNCONFIGURED: no independent halt mirror — the "
+            "state-root marker is the ONLY durable halt stop (owner ruling "
+            "2026-12-31, single-device host); degraded durability; pass "
+            "proceeds")
+    elif Path(_mir_cfg) == Path(L.root):
+        log("MIRROR-CONFIG-INVALID: halt mirror configured equal to the state "
+            "root — that is not a mirror; refusing dispatch fail-closed "
+            "(the rev-13 config gate stands for any CONFIGURED mirror)")
         return EXIT_ACCOUNTING_HALT
-    # rev-14 (ChatGPT re-pin-12 new P1, Claude NB1): independence is a PER-PASS
-    # invariant, not a setup-time condition. The mirror volume can unmount AFTER
-    # startup, re-exposing an empty underlying directory on the state filesystem;
-    # a config-only check (path set, != root) dispatches into that hole, and a
-    # direct --once bypasses systemd ExecStartPre entirely. Enforcement: a
-    # durable sentinel written into the mirror at provisioning. The gate STATS
-    # the sentinel AFTER first-contact provisioning (provision-then-compare, so a
-    # same-fs first pass cannot slip through): st_dev equal to the state root =>
-    # the path resolves on the STATE filesystem (provisioned into an exposed
-    # mountpoint OR lost mount) => halt. A provisioning write that FAILS
-    # (unmounted root-fs mountpoint, EACCES non-root — P0-22n pattern) => halt
-    # fail-closed. --verify's st_dev
-    # comparison still runs at service start (ExecStartPre); this gate makes
-    # independence survive everything AFTER start, direct --once included.
-    _mir = Path(_mir_cfg)
-    _sent = _mir / MIRROR_SENTINEL_NAME
-    try:
-        # a first pass legitimately creates the state root (durable_write
-        # creates parents); do the same, then compare against the real dir.
-        Path(L.root).mkdir(parents=True, exist_ok=True)
-        _root_dev = int(Path(L.root).stat().st_dev)
-    except OSError as exc:
-        # state root cannot be created/unreadable: independence cannot be
-        # proven against it, so the per-pass invariant cannot hold — halt
-        # fail-closed (rc 4 contract, never a traceback / rc 1).
-        log(f"MIRROR-NOT-INDEPENDENT: state root stat failed ({exc}) — "
-            "independence unprovable; refusing dispatch with the accounting "
-            "halt (rev-14 per-pass invariant)")
-        return EXIT_ACCOUNTING_HALT
-    _tok, _id_err = mirror_identity_load(a)
-    if _id_err:
-        # rev-16 (Claude): the identity file exists but its token is
-        # unreadable/absent from it — identity unprovable, halt fail-closed.
-        log(f"MIRROR-IDENTITY-UNPROVABLE: {_id_err} — refusing dispatch with "
-            "the accounting halt (rev-16)")
-        return EXIT_ACCOUNTING_HALT
-    if not _tok and not getattr(a, "dev_allow_unprovisioned_identity", False):
-        # rev-16 (ChatGPT re-pin-14 blocking P1): NO recorded identity — not
-        # in the fixed identity file, not in the environment. This halts
-        # BEFORE the sentinel branches: with no expected token, neither an
-        # absent sentinel nor a foreign existing sentinel can be trusted, and
-        # rev-15 fell through to legacy dispatch on BOTH cases. Production
-        # selection of the bootstrap is impossible; only the hidden dev flag
-        # below can reach it, and selecting it is logged LOUD.
-        log("MIRROR-IDENTITY-UNPROVISIONED: no expected mirror identity "
-            "recorded (identity file absent, no M0_MIRROR_IDENTITY) and no "
-            "--dev-allow-unprovisioned-identity flag — the runtime refuses to "
-            "trust or bootstrap a mirror identity it cannot check; halting "
-            "fail-closed (rev-16; remedy: run setup phase 1, which writes the "
-            "identity file and the sentinel explicitly)")
-        return EXIT_ACCOUNTING_HALT
-    _sent_stat = None
-    try:
-        _sent_stat = _sent.stat()
-    except FileNotFoundError:
-        pass  # absent: handled by the token/legacy branches below
-    except OSError as exc:
-        # Rev-15 (Claude re-pin-13 non-blocking 1): stat failed on a path that
-        # exists but is unreadable — an EXISTING sentinel error, never a silent
-        # re-provision.
-        log(f"MIRROR-NOT-INDEPENDENT: existing sentinel stat failed "
-            f"({exc}) — refusing to overwrite or trust it; halting "
-            "fail-closed (rev-15)")
-        return EXIT_ACCOUNTING_HALT
-    if _sent_stat is not None:
-        if int(_sent_stat.st_dev) == _root_dev:
-            log("MIRROR-NOT-INDEPENDENT: halt mirror sentinel resolves on the "
-                "SAME filesystem as the state root (lost mount re-exposed the "
-                "underlying directory?) — refusing dispatch with the accounting "
-                "halt (per-pass invariant)")
+    if _mir_cfg:
+        # rev-14 (ChatGPT re-pin-12 new P1, Claude NB1): independence is a PER-PASS
+        # invariant, not a setup-time condition. The mirror volume can unmount AFTER
+        # startup, re-exposing an empty underlying directory on the state filesystem;
+        # a config-only check (path set, != root) dispatches into that hole, and a
+        # direct --once bypasses systemd ExecStartPre entirely. Enforcement: a
+        # durable sentinel written into the mirror at provisioning. The gate STATS
+        # the sentinel AFTER first-contact provisioning (provision-then-compare, so a
+        # same-fs first pass cannot slip through): st_dev equal to the state root =>
+        # the path resolves on the STATE filesystem (provisioned into an exposed
+        # mountpoint OR lost mount) => halt. A provisioning write that FAILS
+        # (unmounted root-fs mountpoint, EACCES non-root — P0-22n pattern) => halt
+        # fail-closed. --verify's st_dev
+        # comparison still runs at service start (ExecStartPre); this gate makes
+        # independence survive everything AFTER start, direct --once included.
+        _mir = Path(_mir_cfg)
+        _sent = _mir / MIRROR_SENTINEL_NAME
+        try:
+            # a first pass legitimately creates the state root (durable_write
+            # creates parents); do the same, then compare against the real dir.
+            Path(L.root).mkdir(parents=True, exist_ok=True)
+            _root_dev = int(Path(L.root).stat().st_dev)
+        except OSError as exc:
+            # state root cannot be created/unreadable: independence cannot be
+            # proven against it, so the per-pass invariant cannot hold — halt
+            # fail-closed (rc 4 contract, never a traceback / rc 1).
+            log(f"MIRROR-NOT-INDEPENDENT: state root stat failed ({exc}) — "
+                "independence unprovable; refusing dispatch with the accounting "
+                "halt (rev-14 per-pass invariant)")
             return EXIT_ACCOUNTING_HALT
-        if _tok:
-            # Rev-15 (ChatGPT re-pin-13 P1): the fs differs from the root —
-            # NOW prove it is the EXPECTED mirror: the sentinel must carry the
-            # token recorded in the broker config. Mount substitution (a
-            # different fs at the path, with or without its own sentinel)
-            # cannot produce a matching token.
-            try:
-                _st_tok = mirror_token_read(_sent)
-            except (OSError, UnicodeDecodeError) as exc:
-                # rev-16 (ChatGPT re-pin-14 P2 + Claude): a sentinel with
-                # invalid UTF-8 raises UnicodeDecodeError, which is NOT an
-                # OSError — left uncaught it would crash the daemon into the
-                # Restart=on-failure loop instead of the named rc-4 halt.
-                # Malformed bytes = unprovable identity = fail-closed halt.
-                log(f"MIRROR-NOT-INDEPENDENT: sentinel unreadable ({exc}) — "
-                    "expected identity unprovable; halting fail-closed "
-                    "(rev-15/16)")
-                return EXIT_ACCOUNTING_HALT
-            if _st_tok != _tok:
-                log("MIRROR-NOT-INDEPENDENT: sentinel identity token does NOT "
-                    "match the expected mirror identity recorded in the broker "
-                    "config (mount substitution: the provisioned mirror volume "
-                    "disappeared and a different filesystem answers at the "
-                    "path) — refusing dispatch with the accounting halt "
-                    "(rev-15). Remedy: restore the provisioned volume or "
-                    "re-provision explicitly (setup phase 1); the runtime "
-                    "never re-provisions an identity.")
-                return EXIT_ACCOUNTING_HALT
-    elif _tok:
-        # An expected identity IS recorded but the mirror carries no sentinel:
-        # the provisioned volume is missing/unmounted or was replaced. NO
-        # auto-provisioning here (rev-15: the runtime never provisions an
-        # identity; only setup does, explicitly).
-        log("MIRROR-NOT-INDEPENDENT: expected mirror identity is recorded in "
-            "the broker config but no sentinel exists at the mirror path — "
-            "provisioned mirror volume missing, unmounted, or replaced by an "
-            "empty directory — refusing dispatch with the accounting halt "
-            "(rev-15; re-provision explicitly via setup)")
-        return EXIT_ACCOUNTING_HALT
-    else:
-        # rev-16 (ChatGPT re-pin-14 blocking P1 fix 3): no identity is recorded
-        # ANYWHERE (identity file absent, no env token). A PRODUCTION
-        # invocation must not fall into a bootstrap that trusts an unproven
-        # mirror — halting here is the point of the rev-15 design. The
-        # bootstrap survives only behind an explicit, hidden, deliberately-named
-        # development flag (test/dev use); selecting it is logged LOUD and an
-        # operator can never reach it by forgetting an env var.
-        if not getattr(a, "dev_allow_unprovisioned_identity", False):
+        _tok, _id_err = mirror_identity_load(a)
+        if _id_err:
+            # rev-16 (Claude): the identity file exists but its token is
+            # unreadable/absent from it — identity unprovable, halt fail-closed.
+            log(f"MIRROR-IDENTITY-UNPROVABLE: {_id_err} — refusing dispatch with "
+                "the accounting halt (rev-16)")
+            return EXIT_ACCOUNTING_HALT
+        if not _tok and not getattr(a, "dev_allow_unprovisioned_identity", False):
+            # rev-16 (ChatGPT re-pin-14 blocking P1): NO recorded identity — not
+            # in the fixed identity file, not in the environment. This halts
+            # BEFORE the sentinel branches: with no expected token, neither an
+            # absent sentinel nor a foreign existing sentinel can be trusted, and
+            # rev-15 fell through to legacy dispatch on BOTH cases. Production
+            # selection of the bootstrap is impossible; only the hidden dev flag
+            # below can reach it, and selecting it is logged LOUD.
             log("MIRROR-IDENTITY-UNPROVISIONED: no expected mirror identity "
                 "recorded (identity file absent, no M0_MIRROR_IDENTITY) and no "
-                "--dev-allow-unprovisioned-identity flag — the runtime refuses "
-                "to bootstrap an identity into an unproven mirror; halting "
-                "fail-closed (rev-16; remedy: run setup phase 1, which writes "
-                "the identity file and the sentinel explicitly)")
+                "--dev-allow-unprovisioned-identity flag — the runtime refuses to "
+                "trust or bootstrap a mirror identity it cannot check; halting "
+                "fail-closed (rev-16; remedy: run setup phase 1, which writes the "
+                "identity file and the sentinel explicitly)")
             return EXIT_ACCOUNTING_HALT
-        log("DEV-MODE: --dev-allow-unprovisioned-identity selected — first-"
-            "contact bootstrap sentinel permitted. NOT valid in production "
-            "(rev-16 explicit test/dev mechanism, never accidental)")
-        # Legacy/test mode (no config token, first contact): the runtime may
-        # provision a bootstrap sentinel, then MUST compare: the gate NEVER
-        # creates the mirror directory itself (rev-15, Claude), and a
-        # provisioned sentinel landing on the state fs halts.
+        _sent_stat = None
         try:
-            _mir_exists = _mir.exists()
+            _sent_stat = _sent.stat()
+        except FileNotFoundError:
+            pass  # absent: handled by the token/legacy branches below
         except OSError as exc:
-            # rev-15: a stale/unmounted mount makes the probe itself raise
-            # (P0-22m ESTALE pattern) — an unreadable mirror is a halt, never
-            # 'absent'. Fail closed with rc 4, not a traceback.
-            log(f"MIRROR-NOT-INDEPENDENT: mirror path probe failed ({exc}) — "
-                "unreadable mirror is treated as a halt (fail closed, rev-15)")
+            # Rev-15 (Claude re-pin-13 non-blocking 1): stat failed on a path that
+            # exists but is unreadable — an EXISTING sentinel error, never a silent
+            # re-provision.
+            log(f"MIRROR-NOT-INDEPENDENT: existing sentinel stat failed "
+                f"({exc}) — refusing to overwrite or trust it; halting "
+                "fail-closed (rev-15)")
             return EXIT_ACCOUNTING_HALT
-        if not _mir_exists:
-            log(f"MIRROR-NOT-INDEPENDENT: mirror path {_mir} does not exist — "
-                "the per-pass gate never creates it (only setup provisions); "
-                "halting fail-closed (rev-15)")
-            return EXIT_ACCOUNTING_HALT
-        try:
-            mirror_token_write(_sent, _tok)
-            log(f"MIRROR-SENTINEL-PROVISIONED at {_sent} (first contact, "
-                "no expected identity configured)")
-        except OSError as exc:
-            log(f"MIRROR-NOT-INDEPENDENT: sentinel provisioning write failed ({exc}) "
-                "— mirror unavailable/unmounted; refusing dispatch with the "
-                "accounting halt")
-            return EXIT_ACCOUNTING_HALT
-        try:
-            if int(_sent.stat().st_dev) == _root_dev:
-                log("MIRROR-NOT-INDEPENDENT: halt mirror resolves on the SAME "
-                    "filesystem as the state root (freshly provisioned sentinel "
-                    "shares the state root's st_dev) — refusing dispatch with "
-                    "the accounting halt (rev-14 provision-then-compare)")
+        if _sent_stat is not None:
+            if int(_sent_stat.st_dev) == _root_dev:
+                log("MIRROR-NOT-INDEPENDENT: halt mirror sentinel resolves on the "
+                    "SAME filesystem as the state root (lost mount re-exposed the "
+                    "underlying directory?) — refusing dispatch with the accounting "
+                    "halt (per-pass invariant)")
                 return EXIT_ACCOUNTING_HALT
-        except OSError as exc:
-            log(f"MIRROR-NOT-INDEPENDENT: post-provision sentinel stat failed "
-                f"({exc}) — independence unprovable; halting fail-closed")
+            if _tok:
+                # Rev-15 (ChatGPT re-pin-13 P1): the fs differs from the root —
+                # NOW prove it is the EXPECTED mirror: the sentinel must carry the
+                # token recorded in the broker config. Mount substitution (a
+                # different fs at the path, with or without its own sentinel)
+                # cannot produce a matching token.
+                try:
+                    _st_tok = mirror_token_read(_sent)
+                except (OSError, UnicodeDecodeError) as exc:
+                    # rev-16 (ChatGPT re-pin-14 P2 + Claude): a sentinel with
+                    # invalid UTF-8 raises UnicodeDecodeError, which is NOT an
+                    # OSError — left uncaught it would crash the daemon into the
+                    # Restart=on-failure loop instead of the named rc-4 halt.
+                    # Malformed bytes = unprovable identity = fail-closed halt.
+                    log(f"MIRROR-NOT-INDEPENDENT: sentinel unreadable ({exc}) — "
+                        "expected identity unprovable; halting fail-closed "
+                        "(rev-15/16)")
+                    return EXIT_ACCOUNTING_HALT
+                if _st_tok != _tok:
+                    log("MIRROR-NOT-INDEPENDENT: sentinel identity token does NOT "
+                        "match the expected mirror identity recorded in the broker "
+                        "config (mount substitution: the provisioned mirror volume "
+                        "disappeared and a different filesystem answers at the "
+                        "path) — refusing dispatch with the accounting halt "
+                        "(rev-15). Remedy: restore the provisioned volume or "
+                        "re-provision explicitly (setup phase 1); the runtime "
+                        "never re-provisions an identity.")
+                    return EXIT_ACCOUNTING_HALT
+        elif _tok:
+            # An expected identity IS recorded but the mirror carries no sentinel:
+            # the provisioned volume is missing/unmounted or was replaced. NO
+            # auto-provisioning here (rev-15: the runtime never provisions an
+            # identity; only setup does, explicitly).
+            log("MIRROR-NOT-INDEPENDENT: expected mirror identity is recorded in "
+                "the broker config but no sentinel exists at the mirror path — "
+                "provisioned mirror volume missing, unmounted, or replaced by an "
+                "empty directory — refusing dispatch with the accounting halt "
+                "(rev-15; re-provision explicitly via setup)")
             return EXIT_ACCOUNTING_HALT
+        else:
+            # rev-16 (ChatGPT re-pin-14 blocking P1 fix 3): no identity is recorded
+            # ANYWHERE (identity file absent, no env token). A PRODUCTION
+            # invocation must not fall into a bootstrap that trusts an unproven
+            # mirror — halting here is the point of the rev-15 design. The
+            # bootstrap survives only behind an explicit, hidden, deliberately-named
+            # development flag (test/dev use); selecting it is logged LOUD and an
+            # operator can never reach it by forgetting an env var.
+            if not getattr(a, "dev_allow_unprovisioned_identity", False):
+                log("MIRROR-IDENTITY-UNPROVISIONED: no expected mirror identity "
+                    "recorded (identity file absent, no M0_MIRROR_IDENTITY) and no "
+                    "--dev-allow-unprovisioned-identity flag — the runtime refuses "
+                    "to bootstrap an identity into an unproven mirror; halting "
+                    "fail-closed (rev-16; remedy: run setup phase 1, which writes "
+                    "the identity file and the sentinel explicitly)")
+                return EXIT_ACCOUNTING_HALT
+            log("DEV-MODE: --dev-allow-unprovisioned-identity selected — first-"
+                "contact bootstrap sentinel permitted. NOT valid in production "
+                "(rev-16 explicit test/dev mechanism, never accidental)")
+            # Legacy/test mode (no config token, first contact): the runtime may
+            # provision a bootstrap sentinel, then MUST compare: the gate NEVER
+            # creates the mirror directory itself (rev-15, Claude), and a
+            # provisioned sentinel landing on the state fs halts.
+            try:
+                _mir_exists = _mir.exists()
+            except OSError as exc:
+                # rev-15: a stale/unmounted mount makes the probe itself raise
+                # (P0-22m ESTALE pattern) — an unreadable mirror is a halt, never
+                # 'absent'. Fail closed with rc 4, not a traceback.
+                log(f"MIRROR-NOT-INDEPENDENT: mirror path probe failed ({exc}) — "
+                    "unreadable mirror is treated as a halt (fail closed, rev-15)")
+                return EXIT_ACCOUNTING_HALT
+            if not _mir_exists:
+                log(f"MIRROR-NOT-INDEPENDENT: mirror path {_mir} does not exist — "
+                    "the per-pass gate never creates it (only setup provisions); "
+                    "halting fail-closed (rev-15)")
+                return EXIT_ACCOUNTING_HALT
+            try:
+                mirror_token_write(_sent, _tok)
+                log(f"MIRROR-SENTINEL-PROVISIONED at {_sent} (first contact, "
+                    "no expected identity configured)")
+            except OSError as exc:
+                log(f"MIRROR-NOT-INDEPENDENT: sentinel provisioning write failed ({exc}) "
+                    "— mirror unavailable/unmounted; refusing dispatch with the "
+                    "accounting halt")
+                return EXIT_ACCOUNTING_HALT
+            try:
+                if int(_sent.stat().st_dev) == _root_dev:
+                    log("MIRROR-NOT-INDEPENDENT: halt mirror resolves on the SAME "
+                        "filesystem as the state root (freshly provisioned sentinel "
+                        "shares the state root's st_dev) — refusing dispatch with "
+                        "the accounting halt (rev-14 provision-then-compare)")
+                    return EXIT_ACCOUNTING_HALT
+            except OSError as exc:
+                log(f"MIRROR-NOT-INDEPENDENT: post-provision sentinel stat failed "
+                    f"({exc}) — independence unprovable; halting fail-closed")
+                return EXIT_ACCOUNTING_HALT
     try:
         git_checked(a.repo, "fetch", "origin", a.branch)
         git_checked(a.repo, "reset", "--hard", f"origin/{a.branch}")
@@ -1707,18 +1720,16 @@ def main() -> None:
             Path(a.state_dir).mkdir(parents=True, exist_ok=True)
         except OSError as e:
             problems.append(f"state_dir not writable: {a.state_dir} ({e})")
-        # rev-12 (ChatGPT re-pin-10 P0): the independent durable halt mirror is
-        # a REQUIRED part of the deployment, not an optional extra. Without it
-        # an all-durable-paths-failed halt has NO cross-restart stop (the
-        # in-process latch dies with the process), and §3.3's bounded-residual
-        # claim is false. Verify therefore FAILS unless: mirror configured,
-        # distinct path, exists + writable, and on a DIFFERENT filesystem
-        # (st_dev) than the state root — otherwise it shares the state root's
-        # fate and is not independent. Owner remedies by mounting a separate
-        # volume and re-running setup/verify.
+        # OWNER RULING 2026-12-31 (rev-27): the independent mirror is OPTIONAL
+        # (single-device host — see the run_pass gate). UNSET is a legal
+        # degraded mode and is named LOUDLY here; a CONFIGURED mirror keeps
+        # every rev-12..rev-17 check below unchanged (distinct path, exists +
+        # writable, DIFFERENT st_dev, recorded identity).
         if not a.halt_mirror_dir:
-            problems.append("halt_mirror_dir not configured — accounting halt "
-                            "has no cross-restart durable stop (§3.3 rev-12)")
+            log("VERIFY NOTE (MIRROR-OPTIONAL-UNCONFIGURED): no independent "
+                "halt mirror — the state-root accounting-halt marker is the "
+                "only durable cross-restart stop; degraded durability, "
+                "accepted by the owner on single-device hardware (rev-27)")
         else:
             if Path(a.halt_mirror_dir) == Path(a.state_dir):
                 problems.append("halt_mirror_dir == state_dir — not independent")
